@@ -1,17 +1,37 @@
-"""Run the reporter, against a live engine, a scan server, or a capture.
+"""Run the reporter: relay an engine's feed, or account for work handed off elsewhere.
 
     python -m reporter --config reporter.toml --subscribe tcp://127.0.0.1:5568
     python -m reporter --config reporter.toml --records 2bmb:TomoScan:
     python -m reporter --config reporter.toml --replay documents.json
+    python -m reporter --config reporter.toml --watch globus-transfer --watch globus-compute
 
-One command and three sources, because the last one is how the other two
-are tested. A replay proves the whole path with only the engine simulated,
-and it keeps doing that after a live subscription exists: it needs no
-beamline and it is the same shipped code either way.
+One program and two kinds of process. The first three run the feed: an
+engine's deliveries, as they happen, from a subscription, a scan server's
+records, or a capture. The last runs the polling profile in
+`reporter.watcher`, which asks the services holding handed-off work how it
+ended. Each process runs one or the other, never both, because they fail
+differently: a feed that is down loses what its engine said meanwhile, and
+a polling process that is down catches up afterwards. A host that needs
+both runs two of these, configured differently.
 
-The difference between them is only that a capture runs out and neither of
-the others does. All three load configuration, check a configured store
-answers, and put each delivery through the translator and the relay.
+Of the three feed sources the last is how the other two are tested. A
+replay proves the whole path with only the engine simulated, and it keeps
+doing that after a live subscription exists: it needs no beamline and it is
+the same shipped code either way. The difference between them is only that
+a capture runs out and neither of the others does. All three load
+configuration, check a configured store answers, and put each delivery
+through the translator and the relay.
+
+## Why every optional library is imported inside a function
+
+This module is imported whatever a process is about to run, and each
+source needs a different library: pyepics for a scan server's records, 0MQ
+for a subscription, the Globus SDKs and a token store for the services that
+hold handed-off work. Imported at the top, each would be needed by every
+process at every host, and a host that polls a transfer service would need a
+control-system library just to start. So each is imported where the source
+that needs it is built, and a missing one is refused there, naming the extra
+to install.
 
 ## A third way to run this, which is not a command
 
@@ -54,21 +74,26 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from types import FrameType
-from typing import Protocol
+from types import FrameType, ModuleType
+from typing import Any, Protocol, cast
 
 import httpx
 
+from reporter import watcher
 from reporter.adapters.bluesky_documents import documents_into
 from reporter.adapters.capture_replay import from_capture
+from reporter.adapters.globus_compute_tasks import GlobusComputeTasks
+from reporter.adapters.globus_transfer_tasks import GlobusTransferTasks
 from reporter.adapters.http_keeper import (
     HttpCataloguing,
     HttpClient,
     HttpFiling,
+    HttpPlacing,
     HttpReporting,
+    HttpTracking,
 )
 from reporter.adapters.http_store import HttpLocating, HttpStoreClient
-from reporter.adapters.tomoscan_records import from_tomoscan, records_into
+from reporter.adapters.tomoscan_scans import TomoscanScans, over_channel_access
 from reporter.adapters.zmq_subscription import DecodeError, from_subscription
 from reporter.config import ConfigError, ReporterConfig, load
 from reporter.outcomes import Held, Kept, Outcome
@@ -83,6 +108,7 @@ from reporter.seams import (
     UnavailableError,
 )
 from reporter.session import Session
+from reporter.watching import Watching, across
 
 REQUEST_TIMEOUT_SECONDS = 10.0
 """How long one call to the keeper may take before it counts as not arriving.
@@ -94,6 +120,16 @@ queue backing up behind a single document.
 
 DRAIN_TIMEOUT_SECONDS = 60.0
 """How long shutdown waits for the relay to finish what it is holding."""
+
+POLLING_REQUEST_TIMEOUT_SECONDS = 30.0
+"""How long one call may take in the polling profile.
+
+Longer than the feed's, because nothing queues behind it: a pass that waits
+on a slow service delays the next pass and drops nothing.
+"""
+
+FAR_SIDES = ("globus-transfer", "globus-compute", "tomoscan")
+"""Every service the polling profile knows how to ask, by the name a deployment uses."""
 
 
 class Tally:
@@ -144,6 +180,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as problem:
         print(f"configuration: {problem}", file=sys.stderr)
         return 2
+    if arguments.watch is not None:
+        return poll(arguments, config)
+    if arguments.records is not None:
+        try:
+            _records_adapter()
+        except ConfigError as problem:
+            print(f"configuration: {problem}", file=sys.stderr)
+            return 2
 
     tally = Tally()
     unreadable: str | None = None
@@ -188,7 +232,7 @@ def handle_for(arguments: argparse.Namespace, session: Session) -> Handle:
     crashes, so this pairing is somewhere a test can reach.
     """
     if arguments.records is not None:
-        return records_into(session)
+        return _records_adapter().records_into(session)
     return documents_into(session)
 
 
@@ -203,8 +247,25 @@ def deliveries(arguments: argparse.Namespace) -> Delivering:
     if arguments.replay is not None:
         return from_capture(arguments.replay)
     if arguments.records is not None:
-        return from_tomoscan(arguments.records)
+        return _records_adapter().from_tomoscan(arguments.records)
     return from_subscription(arguments.subscribe, prefix=arguments.prefix.encode())
+
+
+def _records_adapter() -> ModuleType:
+    """The scan-server records adapter, imported only when a process reads records.
+
+    Refused with the extra named rather than raised, for the reason the
+    describer is: the name in the arguments is perfectly good and it is the
+    virtualenv that is short.
+    """
+    try:
+        from reporter.adapters import tomoscan_records
+    except ImportError as missing:
+        raise ConfigError(
+            f"--records reads a scan server over Channel Access and this virtualenv cannot. "
+            f"Re-sync with --extra epics. ({missing})"
+        ) from missing
+    return tomoscan_records
 
 
 def drive(documents: Delivering, relay: Relay) -> str | None:
@@ -232,10 +293,139 @@ def drive(documents: Delivering, relay: Relay) -> str | None:
     return None
 
 
+def poll(arguments: argparse.Namespace, config: ReporterConfig) -> int:
+    """Run the polling profile against the far sides the arguments named.
+
+    Everything the loop talks to is built here and handed over, because the
+    loop is core and this module is where an implementation is chosen. Each
+    far side is built before the first pass, so a missing library or an
+    unreadable credential stops the process at startup with its own message
+    rather than failing every pass.
+
+    It installs its own stop: a signal sets a flag the loop reads between
+    passes, so a pass in hand finishes and a process stopped mid-pass leaves
+    nothing behind that the next start would not redo.
+    """
+    asking = tuple(dict.fromkeys(arguments.watch))
+    try:
+        watching = across(tuple(far_side(named) for named in asking))
+    except ConfigError as problem:
+        print(f"configuration: {problem}", file=sys.stderr)
+        return 2
+    stopping = [False]
+    watcher.stop_on_termination(stopping)
+    with httpx.Client(timeout=POLLING_REQUEST_TIMEOUT_SECONDS) as http:
+        client: Any = http
+        tracking = HttpTracking(client, config.base_url, config.token, beamline=arguments.beamline)
+        reporting = HttpReporting(client, config.base_url, config.token)
+        placing = (
+            HttpPlacing(client, client, config.base_url, config.token)
+            if arguments.arrivals
+            else None
+        )
+        return watcher.serve(
+            tracking,
+            watching,
+            reporting,
+            placing,
+            pause=arguments.pause,
+            where=arguments.beamline or "every beamline",
+            asking=asking,
+            stopping=stopping,
+        )
+
+
+def far_side(named: str) -> Watching:
+    """Build one of the services the polling profile can ask, and only that one.
+
+    Chosen rather than assumed, because the three cannot be reached from
+    one machine. The two Globus ones need egress to the internet and a token
+    store; the scan one needs Channel Access to a beamline subnet. Measured
+    at this facility: no host has both.
+
+    So a deployment runs a polling process per kind of reach it has, each
+    told what to ask, and each leaves alone what it does not recognise.
+    Building all three regardless would mean a process on a beamline host
+    failing at startup on a credential it has no use for.
+    """
+    match named:
+        case "globus-transfer":
+            return GlobusTransferTasks(get_task=_transfer_tasks())
+        case "globus-compute":
+            return GlobusComputeTasks(*_compute_tasks())
+        case "tomoscan":
+            return TomoscanScans(read=_scan_records())
+        case _:
+            raise ConfigError(f"no far side is called {named!r}")
+
+
+def _scan_records() -> Callable[[str], str]:
+    """A reader of a scan server's records, refused with the extra named when it cannot be built.
+
+    The same refusal a feed reading records gets, for the same reason: the
+    far side named is perfectly good and it is the virtualenv that is short.
+    """
+    try:
+        return over_channel_access()
+    except ImportError as missing:
+        raise ConfigError(
+            f"--watch tomoscan reads a scan server over Channel Access and this virtualenv "
+            f"cannot. Re-sync with --extra epics. ({missing})"
+        ) from missing
+
+
+def _transfer_tasks() -> Callable[[str], Any]:
+    """The one method the transfer far side needs, bound to a built client.
+
+    The SDK's own annotations do not survive its decorators, so the callable
+    is cast to the shape the adapter asks for. The adapter declares that
+    shape precisely so a deployment can hand it anything that answers, and
+    this is a deployment doing that.
+    """
+    try:
+        from alcf_tokens.auth import ServiceName, get_service_authorizer
+        from globus_sdk import TransferClient
+    except ImportError as missing:
+        raise ConfigError(
+            f"--watch globus-transfer needs the Globus SDK and the token store. "
+            f"Re-sync with --extra watch. ({missing})"
+        ) from missing
+
+    built: Any = TransferClient(authorizer=get_service_authorizer(ServiceName("globus-transfer")))
+    return cast("Callable[[str], Any]", built.get_task)
+
+
+def _compute_tasks() -> tuple[Callable[[str], Any], Callable[[str], Any]]:
+    """The two the compute far side needs, for the same reason.
+
+    The authorizer is passed rather than left to the client. One built
+    without it runs its own login, which in a service blocks forever
+    instead of failing, so the process never finishes starting and
+    nothing says why.
+    """
+    try:
+        from alcf_tokens.auth import ServiceName, get_service_authorizer
+        from globus_compute_sdk import Client
+    except ImportError as missing:
+        raise ConfigError(
+            f"--watch globus-compute needs the Globus Compute SDK and the token store. "
+            f"Re-sync with --extra watch. ({missing})"
+        ) from missing
+
+    built: Any = Client(authorizer=get_service_authorizer(ServiceName("globus-compute")))
+    return (
+        cast("Callable[[str], Any]", built.get_task),
+        cast("Callable[[str], Any]", built.get_result),
+    )
+
+
 def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="reporter",
-        description="Relay one engine's documents to the keeper as step-run reports.",
+        description=(
+            "Relay one engine's documents to the keeper as step-run reports, or account "
+            "for work handed off to services that hold it."
+        ),
     )
     parser.add_argument("--config", type=Path, required=True, help="path to reporter.toml")
 
@@ -256,16 +446,53 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
         metavar="PREFIX",
         help="record prefix of a TomoScan server, such as 2bmb:TomoScan:",
     )
+    source.add_argument(
+        "--watch",
+        action="append",
+        choices=sorted(FAR_SIDES),
+        metavar="FAR_SIDE",
+        help=(
+            "a service holding handed-off work to ask how it ended, repeatable: "
+            f"{', '.join(FAR_SIDES)}. Runs the polling profile instead of a feed."
+        ),
+    )
 
     parser.add_argument(
         "--prefix",
         default="",
         help="publisher prefix to select, when several publish to one proxy",
     )
+    parser.add_argument(
+        "--beamline",
+        default=None,
+        help="with --watch: only this beamline's executions, every one of them when left out",
+    )
+    parser.add_argument(
+        "--pause",
+        type=float,
+        default=None,
+        help=f"with --watch: seconds between passes, {watcher.DEFAULT_PAUSE_SECONDS:g} by default",
+    )
+    parser.add_argument(
+        "--arrivals",
+        action="store_true",
+        help=(
+            "with --watch: also record, in custody, what each finished process wrote and "
+            "where each finished move's data arrived. Needs the keeper to grant this "
+            "principal registering a dataset and recording an address."
+        ),
+    )
 
     arguments = parser.parse_args(argv)
     if arguments.prefix and arguments.subscribe is None:
         parser.error("--prefix selects among publishers, so it needs --subscribe")
+    polling_only = (
+        arguments.arrivals or arguments.beamline is not None or arguments.pause is not None
+    )
+    if polling_only and arguments.watch is None:
+        parser.error("--arrivals, --beamline and --pause shape polling, so they need --watch")
+    if arguments.watch is not None and arguments.pause is None:
+        arguments.pause = watcher.DEFAULT_PAUSE_SECONDS
     return arguments
 
 

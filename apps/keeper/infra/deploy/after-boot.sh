@@ -3,9 +3,10 @@
 #
 #   after-boot.sh check
 #   after-boot.sh arm NAME UNIT[=GUARD]...
+#   after-boot.sh disarm NAME
 #   after-boot.sh run NAME UNIT[=GUARD]...
 #
-# An installer calls the first two and cron calls the third. The same bytes
+# An installer calls the first three and cron calls the last. The same bytes
 # serve every app that installs `systemd --user` units, so each mirror
 # carries its own copy, as it carries its own push.sh, and a test in the
 # development tree proves the copies identical.
@@ -122,7 +123,7 @@ PATH="${PATH}:/usr/local/bin:/usr/bin:/bin"
 refuse() { printf 'refused: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '4,6p' "${SELF}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '4,7p' "${SELF}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -310,6 +311,39 @@ run() {
   done
 }
 
+# Takes this host's line for a job off the crontab and leaves every other
+# line exactly as it was. For an installer retiring a job whose units it has
+# replaced under another name: the line would otherwise run every five
+# minutes for as long as the host stands, naming units and a copy that are
+# gone. A name with no line here is already disarmed, which is said and is
+# not a refusal, so retiring twice is the same as retiring once.
+disarm() {
+  local name="${1:-}"
+  valid_name "${name}" || refuse "disarm needs a name made of letters, digits, dots and dashes"
+
+  local current kept after
+  current="$(read_crontab)" \
+    || refuse "this account's crontab could not be read, so it is left exactly as it was"
+  if ! grep -q -e " # ${name}\$" <<<"${current}"; then
+    printf 'nothing is armed as %s on this host\n' "${name}"
+    return 0
+  fi
+  kept="$(grep -v -e " # ${name}\$" <<<"${current}" || true)"
+  {
+    if [ -n "${kept}" ]; then
+      printf '%s\n' "${kept}"
+    fi
+  } | crontab - \
+    || refuse "cron would not take the crontab without the line"
+
+  after="$(read_crontab)" \
+    || refuse "the crontab could not be read back, so nothing is known to be disarmed"
+  if grep -q -e " # ${name}\$" <<<"${after}"; then
+    refuse "the line for ${name} is still there after removing it"
+  fi
+  printf 'disarmed %s\n' "${name}"
+}
+
 case "${1:-}" in
   check)
     check
@@ -317,6 +351,10 @@ case "${1:-}" in
   arm)
     shift
     arm "$@"
+    ;;
+  disarm)
+    shift
+    disarm "$@"
     ;;
   run)
     shift

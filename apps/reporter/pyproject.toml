@@ -36,10 +36,10 @@ subscribe = [
 service = ["httpx>=0.28,<1"]
 
 # Asking the two services this facility hands long work to how it turned
-# out. Only `reporter.watcher` and the two task adapters it imports reach
-# these names, which is why they are an extra: a beamline reporting for a
-# detector should not install a compute SDK to do it, and `__main__` never
-# touches the modules that would need one.
+# out. Only the two functions in `__main__` that build a poller's Globus
+# far sides import these names, each inside itself, which is why they are
+# an extra: a beamline reporting for a detector should not install a
+# compute SDK to do it, and a feed never calls either function.
 watch = [
     "globus-sdk>=3,<5",
     "globus-compute-sdk>=4,<5",

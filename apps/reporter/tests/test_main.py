@@ -17,6 +17,7 @@ from weakref import ref
 import httpx
 import pytest
 
+import reporter.__main__ as main_module
 from reporter.__main__ import (
     Tally,
     dataset_leg,
@@ -24,6 +25,7 @@ from reporter.__main__ import (
     drive,
     handle_for,
     main,
+    poll,
     stop_on_termination,
     store_that_does_not_answer,
 )
@@ -38,6 +40,7 @@ from reporter.outcomes import Held, Outcome, Relayed, Skipped, Unchanged
 from reporter.relay import Relay
 from reporter.seams import Delivery
 from reporter.session import Session
+from reporter.watcher import DEFAULT_PAUSE_SECONDS
 from tests._fakes import Answer, Recorder, Routed
 
 AN_EXECUTION = UUID("01a0ba64-8f95-7ad1-a7a7-44124ff3afd5")
@@ -147,6 +150,114 @@ def test_a_source_is_one_or_the_other_and_never_both(tmp_path: Path) -> None:
                 "tcp://127.0.0.1:5568",
             ]
         )
+
+
+def test_a_feed_and_polling_are_never_one_process(tmp_path: Path) -> None:
+    """One process runs one profile: a feed loses what it misses while down
+    and polling catches up, so nothing in one should be able to stop the other."""
+    with pytest.raises(SystemExit):
+        main(
+            [
+                "--config",
+                str(tmp_path / "absent.toml"),
+                "--records",
+                "2bmb:TomoScan:",
+                "--watch",
+                "tomoscan",
+            ]
+        )
+
+
+@pytest.mark.parametrize(
+    "option",
+    [["--arrivals"], ["--beamline", "19-bm"], ["--pause", "5"]],
+    ids=["arrivals", "beamline", "pause"],
+)
+def test_a_polling_option_without_polling_is_refused(tmp_path: Path, option: list[str]) -> None:
+    """Accepted and ignored, it would read as a feed that also polls."""
+    with pytest.raises(SystemExit):
+        main(["--config", str(tmp_path / "absent.toml"), "--replay", str(CAPTURED), *option])
+
+
+def test_a_service_nothing_here_can_ask_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        main(["--config", str(tmp_path / "absent.toml"), "--watch", "a-service"])
+
+
+def _no_signals(stopping: list[bool]) -> None:
+    """Stands in for the handler a real process installs, which a test must not."""
+    _ = stopping
+
+
+def test_polling_hands_the_loop_what_it_was_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each named far side built once, in order, a pause by default, custody
+    only when asked, and the loop given the flag a signal sets."""
+    built: list[str] = []
+    handed: dict[str, Any] = {}
+
+    class _Asked:
+        def ending(self, reference: str) -> None:
+            _ = reference
+
+    def _far_side(named: str) -> _Asked:
+        built.append(named)
+        return _Asked()
+
+    def _serve(*positional: Any, **named: Any) -> int:
+        handed.update(named, placing=positional[3])
+        return 0
+
+    monkeypatch.setattr(main_module, "far_side", _far_side)
+    monkeypatch.setattr(main_module.watcher, "serve", _serve)
+    monkeypatch.setattr(main_module.watcher, "stop_on_termination", _no_signals)
+    arguments = main_module._parse(  # pyright: ignore[reportPrivateUsage]
+        [
+            "--config",
+            "reporter.toml",
+            "--watch",
+            "globus-transfer",
+            "--watch",
+            "globus-compute",
+            "--watch",
+            "globus-transfer",
+            "--beamline",
+            "19-bm",
+        ]
+    )
+
+    status = poll(arguments, a_config())
+
+    assert status == 0
+    assert built == ["globus-transfer", "globus-compute"]
+    assert handed["asking"] == ("globus-transfer", "globus-compute")
+    assert handed["pause"] == DEFAULT_PAUSE_SECONDS
+    assert handed["where"] == "19-bm"
+    assert handed["placing"] is None
+    assert handed["stopping"] == [False]
+
+
+def test_polling_records_arrivals_only_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    handed: dict[str, Any] = {}
+
+    def _serve(*positional: Any, **named: Any) -> int:
+        _ = named
+        handed["placing"] = positional[3]
+        return 0
+
+    def _far_side(named: str) -> object:
+        _ = named
+        return object()
+
+    monkeypatch.setattr(main_module, "far_side", _far_side)
+    monkeypatch.setattr(main_module.watcher, "serve", _serve)
+    monkeypatch.setattr(main_module.watcher, "stop_on_termination", _no_signals)
+    arguments = main_module._parse(  # pyright: ignore[reportPrivateUsage]
+        ["--config", "reporter.toml", "--watch", "tomoscan", "--arrivals"]
+    )
+
+    poll(arguments, a_config())
+
+    assert handed["placing"] is not None
 
 
 ENDED_SCAN = (

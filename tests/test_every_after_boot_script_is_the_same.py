@@ -56,11 +56,13 @@ and one beside the keeper id records, so a copy that goes missing fails
 here rather than leaving the rest to agree among themselves.
 """
 
-EXPECTED_INSTALLERS = 10
+EXPECTED_INSTALLERS = 9
 """How many tracked installers render a unit, and so have a job to arm.
 
 The four apps' deploy installers, the turner, the citation records, the two
-simulators, the watcher, and the keeper id records.
+simulators, and the keeper id records. The reporter's installs both kinds of
+reporter process, so the poller that once had an installer of its own is
+counted with the feed.
 """
 
 ARM = re.compile(r'(?:after-boot\.sh|\$\{AFTER_BOOT\})" arm (\S+)')

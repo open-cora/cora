@@ -8,7 +8,10 @@ Keep it as a pointer file, not a long doc; the real conventions live in
 
 A reporter relays one engine's document stream to the keeper, as
 reports about the steps the keeper dispatched, and says where the data those
-steps produced is being kept.
+steps produced is being kept. The same program also runs as a poller, which
+asks the services holding work a walk handed off how it turned out. A feed
+and a poller are separate processes because they fail differently, and
+`__main__` builds either.
 
 It is a client of the keeper and not a part of it. The dependency arrow
 points one way: a reporter dials the keeper and the keeper never dials back.

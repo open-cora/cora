@@ -23,6 +23,8 @@ Beamline software assumes somebody is watching. CORA is four programs for the ca
 
 **Results reach whatever decides next, with nobody in the loop.** While somebody is watching a run, getting results back is a convenience. The moment work runs unattended it is the only thing making what happened visible to whatever decides what happens next, and it has to keep working while nobody is watching it either.
 
+**Long work is finished after the walk that started it.** A transfer or a reconstruction can outlast the walk that handed it over, and the walk parks rather than waits. Run as a poller, the same program asks whoever holds that work how it turned out, and the ending it reports is what lets the parked walk go on.
+
 **A second engine costs a translation, not a rewrite.** The half that reads an engine and the half that files a report do not know about each other, so a new engine costs only the vocabulary it speaks.
 
 **Hand-run scans keep working beside it.** A message naming no approved work is skipped rather than turned into a new record, so a beamline adopting this does not have to stop doing things the old way first.

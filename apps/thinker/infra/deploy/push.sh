@@ -3,6 +3,7 @@
 #
 #   BEAMLINE=19-bm HOST=<beamline-host> ./push.sh c7a5a55
 #   BEAMLINE=7-bm  HOST=<beamline-host> PREFIX=corasim7bm:TomoScan: ./push.sh v0.4.0
+#   BEAMLINE=19-bm HOST=<beamline-host> INSTANCE=offsite WATCH="globus-transfer globus-compute" ./push.sh HEAD
 #   HOST=<central-host> ./push.sh HEAD
 #
 # Which app is read from where this script sits rather than written into
@@ -184,6 +185,17 @@ fi
 if [ -n "${PREFIX:-}" ]; then
   SETTINGS="${SETTINGS} PREFIX='${PREFIX}'"
 fi
+# What decides which reporter process an install puts on the host: a poller
+# rather than the feed PREFIX names, and the instance its unit is named
+# for, which a host running two needs. Only the reporter's installer reads
+# them, and they are forwarded from all four for the reason EXTRAS is
+# below. WATCH holds spaces, which the quotes and the hop over stdin
+# further down are what survive.
+for setting in INSTANCE WATCH ARRIVALS PAUSE SCAN_PREFIX; do
+  if [ -n "${!setting:-}" ]; then
+    SETTINGS="${SETTINGS} ${setting}='${!setting}'"
+  fi
+done
 if [ -n "${SYNC:-}" ]; then
   SETTINGS="${SETTINGS} SYNC='${SYNC}'"
 fi

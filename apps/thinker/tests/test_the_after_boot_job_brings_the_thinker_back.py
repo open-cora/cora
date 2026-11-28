@@ -159,6 +159,32 @@ def test_arming_twice_leaves_one_line_naming_the_thinker(tmp_path: Path) -> None
     assert lines == [f"*/5 * * * * /bin/bash {SCRIPT} run {NAME} {UNIT} # {NAME}"]
 
 
+def test_disarming_takes_off_this_jobs_line_and_leaves_every_other(tmp_path: Path) -> None:
+    """How an installer retires a job whose units it replaced under another name."""
+    env = _host(tmp_path, load="loaded", active="active", since=42)
+    table = Path(env["STUB_STATE"]) / "crontab"
+    theirs = "MAILTO=staff\n0 3 * * * /usr/bin/true nightly\n"
+    table.write_text(theirs, encoding="utf-8")
+    _run(env, "arm", "keeper-after-boot", "keeper.service")
+    _run(env, "arm", NAME, UNIT)
+
+    _run(env, "disarm", NAME)
+
+    written = table.read_text(encoding="utf-8")
+    assert f"# {NAME}" not in written
+    assert written.startswith(theirs)
+    assert written.count("# keeper-after-boot") == 1
+
+
+def test_disarming_a_job_nothing_armed_writes_no_crontab(tmp_path: Path) -> None:
+    """Retiring twice is retiring once, so the second is not a refusal."""
+    env = _host(tmp_path, load="loaded", active="active", since=42)
+
+    _run(env, "disarm", NAME)
+
+    assert not (Path(env["STUB_STATE"]) / "crontab").exists()
+
+
 def test_the_installer_arms_the_job_for_the_unit_it_writes() -> None:
     text = INSTALLER.read_text(encoding="utf-8")
 
