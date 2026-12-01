@@ -395,6 +395,31 @@ def test_arming_twice_replaces_the_line_rather_than_adding_a_second(host: Host) 
     assert lines[0].endswith(f"run {NAME} keeper-api.service # {NAME}")
 
 
+def test_disarming_takes_off_this_jobs_line_and_leaves_every_other(host: Host) -> None:
+    """How an installer retires a job whose units it replaced under another name."""
+    theirs = "MAILTO=staff\n0 3 * * * /usr/bin/true nightly\n"
+    (host.state / "crontab").write_text(theirs, encoding="utf-8")
+    host.run("arm", "thinker-after-boot", "thinker.service")
+    host.run("arm", NAME, *UNITS)
+
+    host.run("disarm", NAME)
+
+    assert f"# {NAME}" not in host.crontab()
+    assert host.crontab().startswith(theirs)
+    assert host.crontab().count("# thinker-after-boot") == 1
+
+
+def test_disarming_a_job_nothing_armed_leaves_the_crontab_as_it_was(host: Host) -> None:
+    """Retiring twice is retiring once, so the second is not a refusal."""
+    theirs = "0 3 * * * /usr/bin/true nightly\n"
+    (host.state / "crontab").write_text(theirs, encoding="utf-8")
+
+    done = host.run("disarm", NAME)
+
+    assert host.crontab() == theirs
+    assert f"nothing is armed as {NAME}" in done.stdout
+
+
 def test_arming_leaves_another_apps_line_alone(host: Host) -> None:
     host.run("arm", "thinker-after-boot", "thinker.service")
     host.run("arm", NAME, *UNITS)

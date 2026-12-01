@@ -42,7 +42,9 @@ import pytest
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "reporter"
 ADAPTERS_DIR = PACKAGE / "adapters"
 
-CORE = frozenset({"seams", "intents", "outcomes", "session", "relay", "watching", "placing"})
+CORE = frozenset(
+    {"seams", "intents", "outcomes", "session", "relay", "watching", "placing", "watcher"}
+)
 """The modules a delivery is acted on in. Standard library and each other.
 
 `seams` is core rather than a tier of its own. A Protocol describing what
@@ -51,30 +53,33 @@ needs it, and filing it outside would suggest the capability belongs to
 whatever implements it.
 """
 
-ENTRYPOINT = frozenset({"__init__", "__main__", "watcher"})
-"""The three the rules below treat specially.
+ENTRYPOINT = frozenset({"__init__", "__main__"})
+"""The two the rules below treat specially.
 
-`__main__` and `watcher` are the modules allowed to name an adapter,
-because something has to and there are two processes. They choose
-different implementations for unrelated work against one keeper: one
-is handed deliveries by an engine beside it, the other asks services
-holding work something else submitted. `__init__` gets its own check
-rather than this one, because what matters there is narrower:
-importing this package must not require any adapter's library.
+`__main__` is the one module allowed to name an adapter, because something
+has to. It is the composition root for both kinds of process the package
+runs: a feed handed deliveries by an engine beside it, and the polling
+profile asking services holding work something else submitted. The
+polling loop itself is core, in `watcher`, and is handed what it talks to.
+`__init__` gets its own check rather than this one, because what matters
+there is narrower: importing this package must not require any adapter's
+library.
 
-A third entrypoint is a deliberate addition and belongs here with a
-sentence saying why, not a name appended to the set.
+A second module naming adapters is a deliberate addition and belongs here
+with a sentence saying why, not a name appended to the set. There was one,
+when the polling profile was a second program with its own entrypoint.
 """
 
-EXPECTED_CORE_MODULES = 7
+EXPECTED_CORE_MODULES = 8
 """How many files `CORE` should find. Moving one without saying so fails here.
 
-Seven: the five this package was built around, plus the two that finish
+Eight: the five this package was built around, plus the three that finish
 a record after the fact. `watching` finishes the record of work which
-outlived the walk that started it, and `placing` records where a
-finished move's data arrived. Both are core on the same terms as the
-rest, importing the standard library and their siblings and no adapter,
-which is why they are here rather than counted as modules outside it.
+outlived the walk that started it, `placing` records where a finished
+move's data arrived, and `watcher` is the loop that runs both, pass after
+pass. All three are core on the same terms as the rest, importing the
+standard library and their siblings and no adapter, which is why they are
+here rather than counted as modules outside it.
 """
 
 EXPECTED_OUTER_MODULES = 1

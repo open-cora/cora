@@ -1,25 +1,21 @@
-"""Run the watcher: ask the record what is unaccounted for, and account for it.
+"""The polling profile: ask the record what is unaccounted for, and account for it.
 
-    python -m reporter.watcher --config <the reporter's own toml>
+    python -m reporter --config <the reporter's toml> --watch globus-transfer
 
-A second entrypoint beside `reporter.__main__`, and a second process.
-The two do unrelated work against the same keeper: that one is handed
-deliveries by an engine running beside it, this one asks services that
-have been holding work since something else submitted it. One repository
-with two entrypoints is cheaper than another mirror, and the alternative
-is a reporter that does nothing for hours and then has to be told to go
-and look.
+One of the two kinds of process `python -m reporter` runs. The other is
+handed an engine's deliveries by the engine running beside it; this one asks
+services that have been holding work since something else submitted it.
+They are one program and two process types rather than two programs,
+because they write the same account to the same keeper as the same
+principal, and they are two processes rather than one because they fail
+differently. A feed that is down loses what its engine said meanwhile, for
+good. A polling process that is down catches up when it comes back, with
+nothing lost, so nothing it does should be able to take a feed down with it.
 
-## Why its libraries are imported here and not in `__main__`
-
-A beamline reporter installs `--extra service` and `--extra epics` and
-has never heard of Globus. `reporter.__main__` imports every adapter it
-might use, so an adapter importing an SDK at its top would stop that
-process from starting at a beamline that will never move a byte.
-
-The two task adapters are imported by this module alone. A deployment
-that runs the watcher installs `--extra watch`; one that does not,
-does not, and nothing it runs reaches these imports.
+This module is the loop and nothing that chooses what it talks to.
+`reporter.__main__` builds the record, the far sides and custody and hands
+them over, which is what keeps this in the core: it imports the standard
+library and its siblings, and names a Protocol wherever it needs a service.
 
 ## What a pass is
 
@@ -34,14 +30,14 @@ not a reason to stop accounting for work held by the other.
 
 ## Where a finished process wrote and a finished move's data arrived
 
-Given `--arrivals`, each pass also records, in custody, the dataset each
-finished process wrote at its output folder, and then every dataset a
-finished move carried at the place it reached. Outputs go first, so a
-move that finished in the same pass as the process before it carries
-what that process wrote. It reads the same ended and parked executions the
-handovers come from, and `reporter.placing` holds the rule for what
-counts as carried. Off unless asked, because it writes to custody and
-the deployment's keeper has to grant that first.
+With custody handed in, each pass also records the dataset each finished
+process wrote at its output folder, and then every dataset a finished move
+carried at the place it reached. Outputs go first, so a move that finished
+in the same pass as the process before it carries what that process wrote.
+It reads the same ended and parked executions the handovers come from, and
+`reporter.placing` holds the rule for what counts as carried. Off unless
+asked, because it writes to custody and the deployment's keeper has to
+grant that first.
 
 ## What it does not do
 
@@ -53,32 +49,16 @@ guessing which by acting on it would be worse than saying so.
 
 from __future__ import annotations
 
-import argparse
 import signal
 import sys
 import time
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
-import httpx
-
-from reporter.adapters.globus_compute_tasks import GlobusComputeTasks
-from reporter.adapters.globus_transfer_tasks import GlobusTransferTasks
-from reporter.adapters.http_keeper import HttpPlacing, HttpReporting, HttpTracking
-from reporter.adapters.tomoscan_scans import TomoscanScans, over_channel_access
-from reporter.config import ConfigError, load
 from reporter.placing import record_arrivals, record_outputs
-from reporter.watching import (
-    AlreadyTold,
-    Resolved,
-    StillGoing,
-    UnknownWorkError,
-    across,
-    resolve,
-)
+from reporter.watching import AlreadyTold, Resolved, StillGoing, UnknownWorkError, resolve
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from types import FrameType
 
     from reporter.placing import Arrivals, Outputs, Placing
@@ -88,9 +68,9 @@ if TYPE_CHECKING:
 ORIGIN = "watcher"
 """What the record is told made these reports.
 
-Its own word rather than the one `reporter.__main__` uses, because they
-are different programs learning from different places and a record that
-called them the same thing would lose which.
+Its own word rather than the one the feed uses, because the two learn from
+different places and a record that called them the same thing would lose
+which.
 """
 
 DEFAULT_PAUSE_SECONDS = 60.0
@@ -102,23 +82,16 @@ minute late costs nothing: the record is being completed after the fact
 either way.
 """
 
-REQUEST_TIMEOUT_SECONDS = 30.0
+ACCOUNTING: str = "accounting for work handed off"
+PASS_FAILED: str = "pass failed"
+"""What the first line of a working process says, and what a failed pass says.
 
-FAR_SIDES = ("globus-transfer", "globus-compute", "tomoscan")
-"""Every service this knows how to ask, by the name a deployment uses."""
-
-DEFAULT_FAR_SIDES = ("globus-transfer", "globus-compute")
-"""What a watcher asks when it was not told.
-
-The two that were here before the third existed, so a deployment that
-was running this keeps running it unchanged. It is also the pair that
-belongs together: both need internet egress and the same token store,
-and the third needs Channel Access instead, which no host here has at
-the same time.
+The installer reads the journal for both to decide whether an install
+worked, so they are named here once rather than spelled twice.
 """
 
 
-def _stop_on_termination(stopping: list[bool]) -> None:
+def stop_on_termination(stopping: list[bool]) -> None:
     """Finish the pass in hand, then stop.
 
     A watcher killed mid-pass loses nothing, because every report it
@@ -207,52 +180,44 @@ def _account_for(watching: Watching, reporting: Reporting, handover: Handover) -
     return False
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    arguments = _parse(argv)
-    try:
-        config = load(arguments.config)
-    except ConfigError as problem:
-        print(f"configuration: {problem}", file=sys.stderr)
-        return 2
+def serve(
+    tracking: Tracking,
+    watching: Watching,
+    reporting: Reporting,
+    placing: Placing | None,
+    *,
+    pause: float,
+    where: str,
+    asking: Sequence[str],
+    stopping: list[bool],
+) -> int:
+    """Pass after pass, until `stopping` holds True. Returns a shell exit status.
 
-    arguments.watch = tuple(dict.fromkeys(arguments.watch or DEFAULT_FAR_SIDES))
-
-    stopping = [False]
-    _stop_on_termination(stopping)
-
-    with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) as http:
-        client: Any = http
-        tracking = HttpTracking(client, config.base_url, config.token, beamline=arguments.beamline)
-        reporting = HttpReporting(client, config.base_url, config.token)
-        watching = across(tuple(_far_side(named) for named in arguments.watch))
-        placing = (
-            HttpPlacing(client, client, config.base_url, config.token)
-            if arguments.arrivals
-            else None
-        )
-        said: set[str] = set()
-
-        where = arguments.beamline or "every beamline"
-        print(f"accounting for work handed off at {where}, asking {', '.join(arguments.watch)}")
+    `stopping` is a one-element list rather than an event, so a signal
+    handler can set it and a test can set it from inside a pass; see
+    `stop_on_termination`.
+    """
+    said: set[str] = set()
+    print(f"{ACCOUNTING} at {where}, asking {', '.join(asking)}")
+    if placing is not None:
+        print("and recording what each finished process wrote and where moves' data arrived")
+    while not stopping[0]:
+        try:
+            accounted, asked = watch_once(tracking, watching, reporting)
+        except Exception as failed:
+            print(f"{PASS_FAILED}: {failed}", file=sys.stderr)
+        else:
+            if asked:
+                print(f"asked after {asked}, accounted for {accounted}")
         if placing is not None:
-            print("and recording what each finished process wrote and where moves' data arrived")
-        while not stopping[0]:
             try:
-                accounted, asked = watch_once(tracking, watching, reporting)
-            except Exception as pass_failed:
-                print(f"pass failed: {pass_failed}", file=sys.stderr)
+                outputs, arrivals = place_once(tracking, placing)
+            except Exception as placing_failed:
+                print(f"placing failed: {placing_failed}", file=sys.stderr)
             else:
-                if asked:
-                    print(f"asked after {asked}, accounted for {accounted}")
-            if placing is not None:
-                try:
-                    outputs, arrivals = place_once(tracking, placing)
-                except Exception as placing_failed:
-                    print(f"placing failed: {placing_failed}", file=sys.stderr)
-                else:
-                    _say_outputs(outputs, said)
-                    _say_arrivals(arrivals, said)
-            _wait(arguments.pause, stopping)
+                _say_outputs(outputs, said)
+                _say_arrivals(arrivals, said)
+        _wait(pause, stopping)
 
     print("stopped accounting for handed-off work", file=sys.stderr)
     return 0
@@ -266,102 +231,13 @@ def _wait(pause: float, stopping: list[bool]) -> None:
         slept += 1.0
 
 
-def _far_side(named: str) -> Watching:
-    """Build one of the services this can ask, and only that one.
-
-    Chosen rather than assumed, because the three cannot be reached
-    from one machine. The two Globus ones need egress to the internet
-    and a token store; the scan one needs Channel Access to a beamline
-    subnet. Measured at this facility: no host has both.
-
-    So a deployment runs a watcher per far side it can reach, each
-    told what to ask, and each leaves alone what it does not recognise.
-    Building all three regardless would mean a watcher on a beamline
-    host failing at startup on a credential it has no use for.
-    """
-    match named:
-        case "globus-transfer":
-            return GlobusTransferTasks(get_task=_transfer_tasks())
-        case "globus-compute":
-            return GlobusComputeTasks(*_compute_tasks())
-        case "tomoscan":
-            return TomoscanScans(read=over_channel_access())
-        case _:
-            raise ConfigError(f"no far side is called {named!r}")
-
-
-def _transfer_tasks() -> Callable[[str], Any]:
-    """The one method the transfer watcher needs, bound to a built client.
-
-    The SDK's own annotations do not survive its decorators, so the
-    callable is cast to the shape the adapter asks for. The adapter
-    declares that shape precisely so a deployment can hand it anything
-    that answers, and this is a deployment doing that.
-    """
-    from alcf_tokens.auth import ServiceName, get_service_authorizer
-    from globus_sdk import TransferClient
-
-    built: Any = TransferClient(authorizer=get_service_authorizer(ServiceName("globus-transfer")))
-    return cast("Callable[[str], Any]", built.get_task)
-
-
-def _compute_tasks() -> tuple[Callable[[str], Any], Callable[[str], Any]]:
-    """The two the compute watcher needs, for the same reason.
-
-    The authorizer is passed rather than left to the client. One built
-    without it runs its own login, which in a service blocks forever
-    instead of failing, so the process never finishes starting and
-    nothing says why.
-    """
-    from alcf_tokens.auth import ServiceName, get_service_authorizer
-    from globus_compute_sdk import Client
-
-    built: Any = Client(authorizer=get_service_authorizer(ServiceName("globus-compute")))
-    return (
-        cast("Callable[[str], Any]", built.get_task),
-        cast("Callable[[str], Any]", built.get_result),
-    )
-
-
-def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="reporter.watcher",
-        description="Finish the record of work that outlived the walk that started it.",
-    )
-    parser.add_argument("--config", type=Path, required=True, help="path to the reporter's toml")
-    parser.add_argument(
-        "--beamline",
-        default=None,
-        help="only this beamline's executions; every one of them when left out",
-    )
-    parser.add_argument(
-        "--watch",
-        action="append",
-        choices=sorted(FAR_SIDES),
-        default=None,
-        help=(
-            "a service to ask, repeatable. Defaults to the two Globus ones. "
-            "No host here reaches both those and a beamline's records, so a "
-            "deployment runs one watcher per far side it can reach."
-        ),
-    )
-    parser.add_argument(
-        "--pause",
-        type=float,
-        default=DEFAULT_PAUSE_SECONDS,
-        help="seconds between passes",
-    )
-    parser.add_argument(
-        "--arrivals",
-        action="store_true",
-        help=(
-            "also record, in custody, what each finished process wrote and where each "
-            "finished move's data arrived. Needs the keeper to grant this principal "
-            "registering a dataset and recording an address."
-        ),
-    )
-    return parser.parse_args(argv)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+__all__ = [
+    "ACCOUNTING",
+    "DEFAULT_PAUSE_SECONDS",
+    "ORIGIN",
+    "PASS_FAILED",
+    "place_once",
+    "serve",
+    "stop_on_termination",
+    "watch_once",
+]

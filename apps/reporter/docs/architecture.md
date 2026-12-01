@@ -10,12 +10,12 @@ page is the same thing with the names on it, for somebody about to change one.
 
 **The core knows no adapter, and an adapter knows one outside system.**
 
-Seven modules import the standard library and each other: `seams`, `intents`,
-`outcomes`, `session`, `relay`, `watching` and `placing`. Everything that knows an
-engine's grammar, a store's API or the record's HTTP lives under
+Eight modules import the standard library and each other: `seams`, `intents`,
+`outcomes`, `session`, `relay`, `watching`, `placing` and `watcher`. Everything
+that knows an engine's grammar, a store's API or the record's HTTP lives under
 `reporter/adapters/`, and one module names both sides.
 
-The last two are the newest and are core on the same terms as the rest.
+The last three are the newest and are core on the same terms as the rest.
 `watching` finishes the record of work that outlived the walk which
 started it: a transfer or a reconstruction the driver stopped waiting for,
 whose far side still knows how it turned out. It names two capabilities
@@ -41,8 +41,17 @@ wrote, and it holds the rule for what a move carried. The watcher runs it
 when told to, finding finished moves and processes through `Tracking`,
 outputs first, so a move in the same pass carries what a process wrote.
 
+`watcher` is that loop: pass after pass until it is told to stop, asking
+after every handover the record is still owed and, when asked, placing what
+finished. It is core because it is handed everything it talks to. `__main__`
+builds the record, the far sides and custody for it, as it builds the
+session and the relay for a feed, so one program runs either kind of process
+and the choosing happens in one module. They are two processes rather than
+one because they fail differently: a feed that is down loses what its engine
+said meanwhile, and a poller that is down catches up when it comes back.
+
 `tests/test_the_core_names_no_seam.py` holds that, and pins the membership on
-both sides: `EXPECTED_CORE_MODULES` is seven and `EXPECTED_ADAPTERS` is ten, so
+both sides: `EXPECTED_CORE_MODULES` is eight and `EXPECTED_ADAPTERS` is ten, so
 neither list can quietly stop being the list. It also refuses an engine
 library, a transport library or a store library imported anywhere above the
 adapters.
@@ -50,7 +59,7 @@ adapters.
 ## The pieces
 
 ```
-   the core: seven modules, the standard library, and each other
+   the core: eight modules, the standard library, and each other
    ---------------------------------------------------------------------
    seams.py                      intents.py           outcomes.py
      Delivering   what arrives     ReportStepRun        Relayed   Kept
@@ -67,6 +76,14 @@ adapters.
                |
                +-------> relay.py
                            a queue and a worker thread
+
+   watching.py                   placing.py
+     Tracking     what is owed     Placing      where data went
+     Watching     how work ended
+
+              \                    /
+               +-----> watcher.py
+                         pass after pass, until it is stopped
 
    the adapters: one outside system each, ten of them
    ---------------------------------------------------------------------
@@ -87,7 +104,8 @@ adapters.
    in between
    ---------------------------------------------------------------------
    config.py      the settings
-   __main__.py    the only module that names both columns
+   __main__.py    the only module that names both columns, for a feed
+                  or for a poller
 ```
 
 A second engine is a sibling file in the left column and nothing else. It

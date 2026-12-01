@@ -1,31 +1,29 @@
-# One reporter, watching one engine at one beamline. Written by install.sh
-# from this template; the tracked copy names no host and no beamline, so
-# reading it here shows the shape and reading the installed copy shows the
-# deployment.
+# One reporter process on one host: a feed reading an engine's records, or a
+# poller asking the services that hold handed-off work how it turned out.
+# Written by install.sh from this template; the tracked copy names no host
+# and no beamline, so reading it here shows the shape and reading the
+# installed copy shows the deployment.
 #
 # ConditionHost is the load-bearing line, for the reason it is in every
 # other unit here: `systemd --user` reads units only from $HOME, and a
 # beamline's $HOME is NFS mounted by every machine at that beamline.
-# Enabling this once from the wrong shell starts a second reporter on
-# another machine, watching the same engine.
+# Enabling this once from the wrong shell starts a second copy on another
+# machine.
 #
-# Two reporters are a milder fault than two conductors, which is worth
-# being precise about rather than reassuring. Nothing is driven twice and
-# no hardware moves. What happens is that both see the same scan end and
-# both report it, so the keeper is told twice about one run. A second
-# report of a step already reported is refused rather than believed, so
-# the damage is noise in the log rather than a wrong record. The guard is
-# here anyway, because noise that nobody can explain costs a morning.
-#
-# --records rather than --subscribe, because a TomoScan beamline publishes
-# no documents. A deployment watching a RunEngine writes the other flag
-# and needs no other change.
+# A second copy is a milder fault than a second conductor, which is worth
+# being precise about rather than reassuring. Nothing is driven twice and no
+# hardware moves. Two feeds both see one scan end and both report it, two
+# pollers both resolve one handoff, and either way a second report of
+# something already reported is refused rather than believed. The damage
+# is noise in the log, and for pollers a doubled load on the keeper, rather
+# than a wrong record. The guard is here anyway, because noise that nobody
+# can explain costs a morning.
 #
 # The token lives in the configuration file at mode 600, not in this unit,
 # which is world readable like every other unit in a shared home.
 
 [Unit]
-Description=CORA reporter at @BEAMLINE@
+Description=CORA reporter @ROLE@
 ConditionHost=@DEPLOY_HOST@
 After=network-online.target
 Wants=network-online.target
@@ -44,17 +42,24 @@ Environment=SSL_CERT_FILE=@CA_BUNDLE@
 # Python buffers stdout when it is not a terminal, so a service that
 # prints a line a minute fills a buffer it never flushes and its log
 # reads as empty for as long as it runs. Measured on a beamline host
-# rather than inferred: the watcher started, printed what it was
-# accounting for, and the journal held only systemd's own line.
+# rather than inferred: a poller started, printed what it was accounting
+# for, and the journal held only systemd's own line.
 Environment=PYTHONUNBUFFERED=1
-ExecStart=@APP_DIR@/.venv/bin/python3 -m reporter --config @CONFIG@ --records @PREFIX@
+# --records and a prefix for a feed from a TomoScan server, or --watch and
+# the services a poller asks. A feed from a RunEngine would be --subscribe,
+# which needs nothing else here and has no setting in the installer,
+# because no deployment runs one.
+ExecStart=@APP_DIR@/.venv/bin/python3 -m reporter --config @CONFIG@ @SOURCE@
 
-# A reporter that stops is a beamline whose scans still run and are never
-# reported: the executions stay open at the keeper and nothing says why.
-# So it is restarted rather than left down, and the interval is long
-# enough that a misconfiguration does not become a request flood.
+# A feed that stops is a beamline whose scans still run and are never
+# reported. A poller that stops leaves the record incomplete and a parked
+# execution waiting, while the work they name finished hours ago. So
+# either is restarted rather than left down, and the interval is long
+# enough that a misconfiguration does not become a request flood at the
+# keeper: fifteen seconds for a feed, which loses what its engine says
+# while it is down, and thirty for a poller, which loses nothing by waiting.
 Restart=always
-RestartSec=15
+RestartSec=@RESTART_SECONDS@
 
 # Logs go to the journal, which is what `systemd --user` already does with
 # a service's output. This said `StandardOutput=append:` to a file in the
@@ -62,7 +67,8 @@ RestartSec=15
 # directory held logs as well as configuration, every line was a write to
 # an NFS home, and nothing rotated or expired any of it.
 #
-# Read one with `journalctl --user -u cora-reporter -f`, and narrow it with
+# Read one with `journalctl --user -u cora-reporter -f`, adding the
+# instance to the name for one installed with INSTANCE, and narrow it with
 # `--since` or `-p err` rather than by grepping a file.
 #
 # This needs a persistent journal to survive a reboot, which means

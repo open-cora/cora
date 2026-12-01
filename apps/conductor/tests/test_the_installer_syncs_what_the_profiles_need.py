@@ -18,11 +18,11 @@ and changes without telling it.
 
 ## Why this is a test and not a comment
 
-The same mistake was made twice in one evening, once here and once in
-the watcher's installer next door, each time by writing a fixed list of
-extras beside a feature that had just become optional. A fixed list is
-the natural thing to write and it is wrong the moment anything is
-conditional.
+The same mistake was made twice in one evening, once here and once next
+door, in the installer the reporter's poller had then, each time by
+writing a fixed list of extras beside a feature that had just become
+optional. A fixed list is the natural thing to write and it is wrong the
+moment anything is conditional.
 """
 
 from __future__ import annotations

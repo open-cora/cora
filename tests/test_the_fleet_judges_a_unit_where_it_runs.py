@@ -340,9 +340,9 @@ def test_a_keeper_answering_one_conductor_host_is_up_though_this_page_cannot_rea
 
 def test_a_component_seen_before_and_unasked_now_stays_on_the_page_as_unknown() -> None:
     seen = {
-        "19-bm/cora-watcher.service": {
+        "19-bm/cora-reporter-scans.service": {
             "owner": "19-bm",
-            "name": "cora-watcher.service",
+            "name": "cora-reporter-scans.service",
             "host": "conductor-host",
             "enabled": "enabled",
             "active": "active",
@@ -353,16 +353,16 @@ def test_a_component_seen_before_and_unasked_now_stays_on_the_page_as_unknown() 
         _fold({"19-bm": _answer([], unreachable="Permission denied (publickey)")}, seen=seen)
     )
 
-    watcher = _part(card, "cora-watcher")
-    assert watcher["health"] == "unknown"
-    assert "Last seen active" in watcher["cause"]["text"]
+    poller = _part(card, "cora-reporter-scans")
+    assert poller["health"] == "unknown"
+    assert "Last seen active" in poller["cause"]["text"]
 
 
 def test_a_unit_seen_before_and_gone_from_an_account_that_was_read_is_a_disagreement() -> None:
     seen = {
-        "19-bm/cora-watcher.service": {
+        "19-bm/cora-reporter-scans.service": {
             "owner": "19-bm",
-            "name": "cora-watcher.service",
+            "name": "cora-reporter-scans.service",
             "host": "conductor-host",
             "active": "active",
             "at": NOW - 3600,
@@ -370,8 +370,8 @@ def test_a_unit_seen_before_and_gone_from_an_account_that_was_read_is_a_disagree
     }
     state = _fold({"19-bm": _answer([_conductor(), _reporter()])}, seen=seen)
 
-    assert _part(_card(state), "cora-watcher")["health"] == "notinstalled"
-    assert any("cora-watcher" in item["where"] for item in state["disagreements"])
+    assert _part(_card(state), "cora-reporter-scans")["health"] == "notinstalled"
+    assert any("cora-reporter-scans" in item["where"] for item in state["disagreements"])
 
 
 def test_a_refused_ssh_login_is_told_apart_from_a_host_that_is_not_there() -> None:

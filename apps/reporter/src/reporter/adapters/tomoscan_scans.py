@@ -127,7 +127,7 @@ def over_channel_access(timeout: float = CHANNEL_TIMEOUT_SECONDS) -> Callable[[s
     """A reader bound to a real control system, for a deployment to hand over.
 
     Here rather than at the entrypoint because the import is an engine's
-    library and only an adapter may name one. `reporter.watcher` calls
+    library and only an adapter may name one. `reporter.__main__` calls
     this and stays clean, which is the rule
     `tests/test_the_core_names_no_seam.py` enforces and which caught
     this written the other way round.

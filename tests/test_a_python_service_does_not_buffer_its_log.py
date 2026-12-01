@@ -7,7 +7,7 @@ hours, or ever, and in the meantime its log reads as empty.
 That is not a cosmetic problem here, because what these units print is
 the only evidence some of them produce. Measured on a beamline host: the
 watcher started, printed what it was accounting for, and the journal
-held nothing but systemd's own `Started` line. Its installer checks for
+held nothing but systemd's own `Started` line. An installer checks for
 that sentence before calling the install good, and refused, correctly,
 an install of a service that was running perfectly.
 

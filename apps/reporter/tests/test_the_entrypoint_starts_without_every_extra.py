@@ -1,9 +1,11 @@
 """The process can start on the libraries its deployment actually installs.
 
-Every adapter's library is an extra, and the deploy script passes two of
-them: `--extra service` and `--extra epics`. So a beamline reporter runs
-with no pyzmq and no msgpack, and anything the entrypoint imports along
-the way has to hold under that.
+Every adapter's library is an extra, and the installer syncs only the
+ones the account's own processes need, which for a beamline running only
+a feed is `--extra service` and `--extra epics`. So a beamline reporter
+runs with no pyzmq, no msgpack and no Globus SDK, a host polling only
+Globus runs with no pyepics, and anything the entrypoint imports along the
+way has to hold under each.
 
 It did not. `python -m reporter` imported the subscription adapter
 whichever source was configured, that adapter imported both libraries at
@@ -45,13 +47,13 @@ EXTRA_LIBRARIES: dict[str, tuple[str, ...]] = {
 """Which libraries a deployment is NOT obliged to install, by extra.
 
 Read against `pyproject.toml`, where each of these is an optional
-dependency, and against `infra/deploy/install.sh`, which passes `service`
-and `epics` and never the other two.
+dependency, and against `infra/deploy/install.sh`, which syncs `service`
+for every process and each of these only where a process needs it.
 
-`watch` is the second process rather than the first. A beamline
-reporting for a detector installs none of its three libraries and must
-still start, which is the same failure this file is named after, one
-entrypoint along.
+None of them is needed by every process. A feed has no use for `watch`
+or `subscribe`, and a poller asking Globus none for `epics`, and each must
+still start without the others' libraries, which is the failure this file
+is named after.
 """
 
 ENTRYPOINT = "reporter.__main__"
@@ -103,24 +105,58 @@ def test_the_entrypoint_imports_without_the_subscribe_extra() -> None:
 
 
 def test_the_entrypoint_imports_without_the_watch_extra() -> None:
-    """A beamline reporter installs none of the second process's libraries.
+    """A beamline feed installs none of a Globus poller's libraries.
 
     The same failure as the one this file is named after, which is why
-    it is checked rather than assumed: the watcher's adapters live
-    beside every other adapter, and an import of one at the wrong level
-    would stop a beamline's reporter starting for a service it will
-    never speak to.
+    it is checked rather than assumed: a poller's adapters live beside
+    every other adapter, and an import of one at the wrong level would
+    stop a beamline's feed starting for a service it will never speak to.
     """
     with _without(*EXTRA_LIBRARIES["watch"]):
         assert _imported(ENTRYPOINT) is not None
 
 
-def test_the_watcher_imports_without_the_libraries_it_only_needs_when_running() -> None:
-    """Its own entrypoint parses arguments before it builds a client.
+def test_the_entrypoint_imports_without_the_epics_extra() -> None:
+    """A host that only polls a transfer service has no control system to talk to.
+
+    Before the two programs became one, the polling profile started without
+    pyepics and the feed did not; one entrypoint that imported the records
+    adapter at its top would have made every polling host install it.
+    """
+    with _without(*EXTRA_LIBRARIES["epics"]):
+        assert _imported(ENTRYPOINT) is not None
+
+
+def test_reading_records_without_epics_says_which_extra() -> None:
+    with _without(*EXTRA_LIBRARIES["epics"]):
+        entrypoint = _imported(ENTRYPOINT)
+        with pytest.raises(entrypoint.ConfigError, match="--extra epics"):
+            entrypoint._records_adapter()  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("far_side", ["globus-transfer", "globus-compute"])
+def test_polling_a_globus_service_without_its_libraries_says_which_extra(far_side: str) -> None:
+    """Refused at startup with the extra named, rather than an import error a
+    service manager restarts every thirty seconds."""
+    with _without(*EXTRA_LIBRARIES["watch"]):
+        entrypoint = _imported(ENTRYPOINT)
+        with pytest.raises(entrypoint.ConfigError, match="--extra watch"):
+            entrypoint.far_side(far_side)
+
+
+def test_polling_a_scan_server_without_epics_says_which_extra() -> None:
+    with _without(*EXTRA_LIBRARIES["epics"]):
+        entrypoint = _imported(ENTRYPOINT)
+        with pytest.raises(entrypoint.ConfigError, match="--extra epics"):
+            entrypoint.far_side("tomoscan")
+
+
+def test_the_polling_loop_imports_without_the_libraries_only_a_far_side_needs() -> None:
+    """The loop is handed its far sides, so it never imports what builds them.
 
     A deployment that forgot the extra should be told by a failed
-    import of a named library at the moment it tries to work, not by a
-    process that cannot be asked for its own usage text.
+    import of a named library at the moment a far side is built, not by
+    a process that cannot be asked for its own usage text.
     """
     with _without(*EXTRA_LIBRARIES["watch"]):
         assert _imported("reporter.watcher") is not None

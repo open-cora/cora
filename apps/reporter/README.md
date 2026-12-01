@@ -8,6 +8,14 @@ step it belongs to, and says where the data that step produced is stored. It run
 next to the engine, because that is where the messages are, and everything it
 files it files over HTTP.
 
+**It also finishes what outlived the run.** A transfer or a reconstruction a
+step handed over can outlast the walk that started it, and the walk parks
+rather than waits. The same program, run as a poller rather than a feed, asks
+the services holding that work how it turned out and reports the ending, and
+that ending is what lets a parked walk go on. A feed and a poller are separate
+processes because they fail differently: a feed that is down loses what its
+engine said meanwhile, and a poller that is down catches up when it is back.
+
 **It invents nothing.** Every report names work that was written down before the
 engine was ever asked to do it: the job was put together, it was approved, and
 whatever ran it carried the step's ids into the engine's own metadata. So every
@@ -66,9 +74,12 @@ deployment can do.
 | `zmq_subscription` | the same, over documents | Reads an engine's document stream. It has read a real engine and reported from it, but never one a conductor was driving. |
 | `capture_replay` | the same, from a file | Replays a committed recording, which is how the suite runs with no engine, no store and no beamline. |
 | `bluesky_documents` | translation behind the two above | Documents in, intents out. Pure, so every result from driving a real engine is re-asserted against the captured file with nothing running. |
-| `http_keeper` | `Reporting`, `Filing`, `Cataloguing` | Writes what happened to the record. This is what beamline deployments run. |
+| `http_keeper` | `Reporting`, `Filing`, `Cataloguing`, `Tracking`, `Placing` | Writes what happened to the record, and reads what a poller is still owed an account of. This is what beamline deployments run. |
 | `dxchange_hdf5` | `Describing` | Opens the filed HDF5 and measures it, so a description tracks the file rather than restating the request. Beamline deployments run this. |
 | `http_store` | `Locating` | Resolves a name to an address. No deployment configures a store, so this seam is empty everywhere and an address in the record is a path nothing resolves. |
+| `globus_transfer_tasks` | `Watching` | Asks Globus how a move a walk handed off turned out. A poller runs it where Globus is reachable. |
+| `globus_compute_tasks` | `Watching` | Asks Globus Compute how a reconstruction did, in the same poller. |
+| `tomoscan_scans` | `Watching` | Asks a scan server whether a scan that outlasted its walk is over and is still the one that was handed off. A poller runs it beside the feed. |
 
 So the records path is exercised end to end and the document path is not:
 `zmq_subscription` has read a real engine, but no run has gone out of a
@@ -81,7 +92,7 @@ a broken cross-link fails the build.
 
 | To read about | Page |
 | --- | --- |
-| Running one, configuring it, the stream format | [Running one](docs/running.md) |
+| Running a feed or a poller, configuring it, the stream format | [Running one](docs/running.md) |
 | What it reports, and why it remembers | [Reporting](docs/reporting.md) |
 | The two contexts, and how this is checked without a beamline | [Architecture](docs/architecture.md) |
 | What travels between this and the keeper | [Contract](docs/client-contract.md) |

@@ -198,7 +198,6 @@ KINDS: dict[str, str] = {
     "cora-tomoscan-sim": "Simulated TomoScan",
     "cora-keeper-ids": "Keeper id records",
     "cora-citation-ioc": "Citation records",
-    "cora-watcher": "Watcher",
     "cora-keeper": "Keeper",
     "cora-keeper-postgres": "Database",
     "cora-keeper-jwks": "Key server",
@@ -215,12 +214,11 @@ there fails here rather than showing under its file name.
 
 DESCRIPTIONS: dict[str, str] = {
     "cora-conductor": "Runs procedures at the beamline",
-    "cora-reporter": "Files what each scan produced",
+    "cora-reporter": "Reports each scan, and finishes work handed off",
     "cora-motor-sim": "Motors to drive without moving hardware",
     "cora-tomoscan-sim": "A scan server to drive without starting a scan",
     "cora-keeper-ids": "Publishes the keeper's ids beside the scan server",
     "cora-citation-ioc": "Publishes citations beside the scan server",
-    "cora-watcher": "Finishes moves and processing runs",
     "cora-keeper": "The record every part reads and writes",
     "cora-keeper-postgres": "Where the keeper holds its record",
     "cora-keeper-jwks": "Checks each client's credential",
@@ -238,7 +236,6 @@ PACKAGES: dict[str, tuple[str, str]] = {
     "cora-citation-ioc": ("conductor", "helper"),
     "cora-motor-sim": ("conductor", "testing"),
     "cora-tomoscan-sim": ("conductor", "testing"),
-    "cora-watcher": ("reporter", "helper"),
     "cora-keeper-postgres": ("keeper", "helper"),
     "cora-keeper-jwks": ("keeper", "helper"),
     "cora-keeper-ids": ("beamlines", "helper"),
@@ -275,7 +272,6 @@ FIXED_SEAMS: dict[str, list[list[str]]] = {
     "cora-tomoscan-sim": [["Serves", "a simulated TomoScan a conductor scans with safely"]],
     "cora-keeper-ids": [["Serves", "two keeper id records beside an acquisition server"]],
     "cora-citation-ioc": [["Serves", "citation records beside a server that lacks them"]],
-    "cora-watcher": [["Finishes", "moves and processing runs a driver stopped awaiting"]],
     "cora-keeper": [["Store", "Postgres, on loopback"], ["Tokens", "checked against the JWKS"]],
     "cora-keeper-postgres": [["Holds", "the event log"]],
     "cora-keeper-jwks": [["Serves", "the public keys tokens are checked against"]],
@@ -1272,7 +1268,7 @@ def _beamline(
             kind = _kind(unit.name)
             if kind == "cora-conductor" and health == "healthy":
                 health, why = _conductor_health(report)
-            elif kind in ("cora-reporter", "cora-watcher") and health == "healthy" and keeper_down:
+            elif kind == "cora-reporter" and health == "healthy" and keeper_down:
                 health, why = (
                     "degraded",
                     cause(

@@ -269,6 +269,28 @@ def test_a_conductor_somebody_stopped_is_left_stopped_and_its_guard_is_not_asked
     assert host.journal() == ""
 
 
+def test_disarming_takes_off_this_jobs_line_and_leaves_every_other(host: Host) -> None:
+    """How an installer retires a job whose units it replaced under another name."""
+    theirs = "MAILTO=staff\n0 3 * * * /usr/bin/true nightly\n"
+    (host.state / "crontab").write_text(theirs, encoding="utf-8")
+    host.run("arm", "reporter-after-boot", "reporter.service")
+    host.run("arm", NAME, UNIT)
+
+    host.run("disarm", NAME)
+
+    table = (host.state / "crontab").read_text(encoding="utf-8")
+    assert f"# {NAME}" not in table
+    assert table.startswith(theirs)
+    assert table.count("# reporter-after-boot") == 1
+
+
+def test_disarming_a_job_nothing_armed_writes_no_crontab(host: Host) -> None:
+    """Retiring twice is retiring once, so the second is not a refusal."""
+    host.run("disarm", NAME)
+
+    assert not (host.state / "crontab").exists()
+
+
 def test_arming_twice_leaves_one_line_naming_each_conductor_and_its_guard(host: Host) -> None:
     guard = host.guard(holds=None)
 

@@ -14,8 +14,10 @@ wrong, a unit somebody stopped.
 
 Unlike a conductor's, this unit is armed with no guard. A reporter that
 comes back reports what it sees end from then on and moves nothing, so
-nothing about its return waits on a decision, and the installer is held to
-arming it bare.
+nothing about its return waits on a decision.
+`tests/test_the_installer_installs_the_process_it_was_asked_for.py` runs the
+installer whole and holds it to arming, bare, every reporter pinned to its
+host.
 
 Every command the script reaches for is replaced. `systemctl` is a small
 model of a user manager that refuses to start a unit it never read until it
@@ -26,7 +28,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,7 +41,6 @@ NAME = "reporter-after-boot"
 """Stand-ins for the deployed names, which carry the deploying tree's prefix.
 
 The script reads names from its command line without caring what they are.
-The installer checks below read the deployed name from the installer itself.
 """
 
 HOST = "this-host"
@@ -167,20 +167,30 @@ def test_arming_twice_leaves_one_line_naming_the_reporter(tmp_path: Path) -> Non
     assert lines == [f"*/5 * * * * /bin/bash {SCRIPT} run {NAME} {UNIT} # {NAME}"]
 
 
-def test_the_installer_arms_the_job_once_for_the_unit_it_writes_and_with_no_guard() -> None:
-    text = INSTALLER.read_text(encoding="utf-8")
-    written = re.findall(r'^UNIT="([^"]+\.service)"$', text, re.M)
-    assert len(written) == 1, f"the installer names its unit {written}, not once"
+def test_disarming_takes_off_this_jobs_line_and_leaves_every_other(tmp_path: Path) -> None:
+    """How the installer retires the job the watcher's own installer used to arm."""
+    env = _host(tmp_path, load="loaded", active="active", since=42)
+    table = Path(env["STUB_STATE"]) / "crontab"
+    theirs = "MAILTO=staff\n0 3 * * * /usr/bin/true nightly\n"
+    table.write_text(theirs, encoding="utf-8")
+    _run(env, "arm", "watcher-after-boot", "watcher.service")
+    _run(env, "arm", NAME, UNIT)
 
-    arms = re.findall(r'after-boot\.sh" arm (\S+) (.*)\)"$', text, re.M)
+    _run(env, "disarm", "watcher-after-boot")
 
-    assert arms == [(written[0].removesuffix(".service") + "-after-boot", '"${UNIT}"')], (
-        f"install.sh arms the after-boot job as {arms}. It has to arm it exactly "
-        "once, under the unit's own name followed by -after-boot, for the unit it "
-        "writes and nothing else. Without that the reporter installed here does "
-        "not come back after the next reboot, and a guard would hold a unit whose "
-        "return nothing has to decide."
-    )
+    written = table.read_text(encoding="utf-8")
+    assert "# watcher-after-boot" not in written
+    assert written.startswith(theirs)
+    assert written.count(f"# {NAME}") == 1
+
+
+def test_disarming_a_job_nothing_armed_writes_no_crontab(tmp_path: Path) -> None:
+    """Retiring twice is retiring once, so the second is not a refusal."""
+    env = _host(tmp_path, load="loaded", active="active", since=42)
+
+    _run(env, "disarm", NAME)
+
+    assert not (Path(env["STUB_STATE"]) / "crontab").exists()
 
 
 def test_the_installer_asks_whether_cron_can_run_the_job_before_writing_anything() -> None:

@@ -1,6 +1,7 @@
 # Running one
 
-This page is for whoever installs a reporter beside an engine.
+This page is for whoever installs a reporter beside an engine, or a poller
+wherever handed-off work can be asked after.
 
 ## Two ways, and the same code either way
 
@@ -90,6 +91,47 @@ description missed is a thing to ask for again rather than a thing lost.
 
 **Start the reporter before the engine, either way.** A publisher drops what it
 sends while nothing is listening.
+
+## A poller, for work that outlived its walk
+
+Everything above is a feed: it is handed what an engine says, as the engine
+says it. The same program runs a second kind of process, which asks instead.
+A transfer or a reconstruction can outlast the walk that started it, so the
+driver records the far side's name for the work and parks the execution. A
+poller asks that far side how the work turned out and reports the ending,
+and that ending is what the keeper reads a parked execution as ready from.
+
+```sh
+uv run python -m reporter --config reporter.toml --watch globus-transfer --watch globus-compute
+uv run python -m reporter --config reporter.toml --watch tomoscan --beamline 19-bm
+```
+
+**`--watch`** names a service to ask, and repeats: `globus-transfer`,
+`globus-compute` or `tomoscan`. Each is asked only about the references it
+recognises. A host can rarely reach all three, because asking a scan server
+needs Channel Access to a beamline subnet and asking Globus needs egress to
+the internet, so a deployment that hands off both kinds of work runs a
+poller for each.
+
+**`--beamline`** narrows a poller to one beamline's executions, and without
+it a poller accounts for every one its token can read. **`--pause`** is the
+seconds between passes, sixty by default. **`--arrivals`** also records, in
+custody, the dataset each finished process wrote and where each finished
+move's data arrived, which the keeper has to grant this principal first.
+All three are refused without `--watch`.
+
+A feed and a poller are never one process, and the two together are
+refused. They write the same account to the same keeper as the same
+principal, so they share a configuration file. They fail differently: a
+feed that is down loses what its engine said meanwhile, a poller that is
+down catches up when it comes back, and nothing a poller does should be able
+to take a feed down with it.
+
+Each needs only its own libraries. Asking Globus needs `--extra watch` and
+asking a scan server needs `--extra epics`, so a host asking only Globus
+starts without a control-system library, and a feed starts without the
+Globus SDKs. A missing one stops the process at startup, naming the extra
+to sync.
 
 ## The stream must not be pickle
 
@@ -210,6 +252,11 @@ publishing was not dispatched by the keeper.
 `Held` is the line worth watching. It is printed as it happens rather than at
 the end, because a process that reports it on shutdown reports it to nobody,
 and it is the only outcome that makes the exit status non-zero.
+
+A poller prints no tally. It says what it is accounting for as it starts,
+then a line for each pass that found something to ask about and each piece
+of work it settled, and `pass failed` for a pass that could not finish. A
+failed pass is not the end of it: the next pass, a minute later, asks again.
 
 ## Running the tests
 
