@@ -378,6 +378,40 @@ def test_a_sync_installs_what_every_reporter_in_the_account_imports(host: Host) 
     )
 
 
+def test_a_sync_keeps_a_siblings_libraries_when_its_unit_names_the_copy_another_way(
+    tmp_path: Path, host: Host
+) -> None:
+    """One home reached through a link names one copy two ways, and it is still one copy."""
+    linked = tmp_path / "linked-home"
+    linked.symlink_to(host.home)
+    described = host.configuration(
+        "reporter-feed.toml", '[dataset]\nscheme = "path"\ndescriber = "dxchange-hdf5"\n'
+    )
+    another = tmp_path / "another-copy" / ".venv" / "bin"
+    another.mkdir(parents=True)
+    through_the_link = linked / "cora-reporter" / ".venv" / "bin" / "python3"
+    host.unit(
+        "cora-reporter.service",
+        pinned=ELSEWHERE,
+        runs=f"{through_the_link} -m reporter --config {described} --records 19bm:TomoScan:",
+    )
+    host.unit(
+        "cora-reporter-old.service",
+        pinned=ELSEWHERE,
+        runs=f"{another / 'python3'} -m reporter --config {described} --subscribe x",
+    )
+
+    done = host.run(**OFFSITE, SYNC="1")
+
+    _installed_cleanly(done)
+    (synced,) = host.calls("uv")
+    extras = {synced[i + 1] for i, word in enumerate(synced) if word == "--extra"}
+    assert extras == {"service", "watch", "epics", "describe-hdf5"}, (
+        f"synced {sorted(extras)}. The feed reaches this copy through a link and needs "
+        "epics and describe-hdf5; the unit running from another copy shares nothing"
+    )
+
+
 def test_a_sync_that_cannot_read_a_siblings_configuration_is_refused(host: Host) -> None:
     host.unit(
         "cora-reporter.service",
@@ -508,3 +542,70 @@ def test_push_forwards_every_setting_that_decides_which_process_is_installed() -
     unread = [name for name in DECIDING if f'{name}="${{{name}:-' not in installer]
     assert not unread, f"the installer no longer reads {unread}"
     assert set(given) == set(DECIDING)
+
+
+def _records_check() -> str:
+    """The installer's check that the records answer, as the installer runs it."""
+    script = (DEPLOY / "install.sh").read_text(encoding="utf-8")
+    blocks = re.findall(r"<<'PREFLIGHT'\n(.*?)\nPREFLIGHT\n", script, re.S)
+    (check,) = [block for block in blocks if "import epics" in block]
+    return check
+
+
+_CHANNEL_ACCESS = """
+import json, os
+
+with open(os.environ["STUB_SEEN"], "w", encoding="utf-8") as seen:
+    json.dump({k: v for k, v in os.environ.items() if "EPICS" in k}, seen)
+
+
+class PV:
+    def __init__(self, name, connection_timeout=None):
+        self.name = name
+
+    def wait_for_connection(self, timeout=None):
+        return True
+"""
+"""A stand-in for the Channel Access library that records the addressing it loads with."""
+
+
+@pytest.mark.parametrize(
+    "written", ['"{}"', "'{}'", "{}"], ids=["double quotes", "single quotes", "bare"]
+)
+def test_the_records_check_searches_the_address_list_the_service_will(
+    tmp_path: Path, written: str
+) -> None:
+    """The service is handed a quoted value without its quotes, so the check must be too.
+
+    Kept quoted, the first and last entries of a list are not addresses, and
+    the check searches a shorter list than the service: it refused an install
+    whose service would have reached every record.
+    """
+    addresses = "first-server:5065 middle-server last-server"
+    environment = tmp_path / "epics.env"
+    environment.write_text(
+        "EPICS_CA_AUTO_ADDR_LIST=NO\n"
+        f"EPICS_CA_ADDR_LIST={written.format(addresses)}\n"
+        "# EPICS_CA_SERVER_PORT=5070\n"
+        "; EPICS_CA_REPEATER_PORT=5071\n",
+        encoding="utf-8",
+    )
+    library = tmp_path / "library" / "epics"
+    library.mkdir(parents=True)
+    (library / "__init__.py").write_text(_CHANNEL_ACCESS, encoding="utf-8")
+    seen = tmp_path / "seen.json"
+
+    done = subprocess.run(
+        [sys.executable, "-", "19bm:TomoScan:", str(environment), "StartScan", "KeeperStepId"],
+        input=_records_check(),
+        env={"PATH": os.environ["PATH"], "PYTHONPATH": str(library.parent), "STUB_SEEN": str(seen)},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "", "every record answers the stand-in, so none is absent"
+    loaded = json.loads(seen.read_text(encoding="utf-8"))
+    assert loaded == {"EPICS_CA_AUTO_ADDR_LIST": "NO", "EPICS_CA_ADDR_LIST": addresses}
