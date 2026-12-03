@@ -73,7 +73,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from outcomes import DONE, ended_badly, faulted
 from setups import CONFIG, OVERRIDE, given, override
 
-from thinker.conclusions import Abstain, Propose, Refer, Stop
+from thinker.conclusions import Abstain, Propose, Refer, Run, Stop
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -211,8 +211,12 @@ class Ladder:
 
         raised = min(standing * 2, CEILING)
         return Propose(
-            operation_id=str(step.asked["operation_id"]),
-            parameters=_raised(parameters, raised),
+            runs=(
+                Run(
+                    operation_id=str(step.asked["operation_id"]),
+                    parameters=_raised(parameters, raised),
+                ),
+            ),
             said=(
                 f"The last run finished cleanly at {RUNG} {standing}. Asking for "
                 f"the same run at {raised}, which is the next rung before "

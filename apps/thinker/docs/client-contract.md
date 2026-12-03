@@ -23,11 +23,12 @@ which is the whole of its contract.
 | read | `GET /executions/{execution_id}` | how far the walk got, and what became of each step it reported |
 | read | `GET /procedures/{procedure_id}` | what the steps were, which the execution's record does not say |
 | read | `GET /setups/{setup_id}?revision=` | the settings a step was pinned to, which neither of the other two holds |
+| read | `GET /datasets?step_id=` | what custody recorded against each step, which none of the three holds |
 | ask | `POST /inquiries` | put a question, when this thinker is the one asking |
 | question | `GET /inquiries/{inquiry_id}` | read back a question somebody else put |
 | claim | `POST /inquiries/{inquiry_id}/claim` | say this thinker has it, and hear whether it does |
 | answer | `POST /inquiries/{inquiry_id}/answer` | write the conclusion and how much was seen |
-| propose | `POST /proposals` | put a run forward |
+| propose | `POST /plans` | put a plan forward, one run or several, in the order they are meant to run |
 
 Reading is two requests because the keeper answers in two places, and it is right
 that it does: an execution is a traversal and a procedure is the routine traversed,
@@ -46,9 +47,24 @@ run was asked to run with. A pin is null for a step that takes no setup, and for
 every step of an execution dispatched before pins were kept, and such a step costs
 nothing extra.
 
+Every step costs one more again, for what custody recorded against it. Custody
+files a dataset under the id the step was walked under, and the execution's own
+row for that step names the composed step it came from, so the listing is asked by
+the first id and its answer keyed by the second, the way an outcome is. Every step
+is asked about, reported or not, because a detector files its output while the step
+driving it is still running. The listing is paged, and every page is read: the
+cursor goes back exactly as it came, because the keeper calls it opaque.
+
+Every proposal goes to the plan route, a run proposed alone as a plan of one. The
+keeper reads a plan of one exactly as it reads a proposal made through its older
+route, so one verb serves both lengths and the record holds one kind of proposal
+for everything a thinker advises. A run's values that fail its operation's schema
+are refused with a 400 naming the run, and a run citing an operation the record
+does not hold or has retired with a 404 or a 409. Each travels as an error.
+
 The seven are not symmetric, and the seams say so. One reads records the keeper
-already holds, over the three routes above. Five concern an inquiry, which is the
-record of somebody asking and of what came back. One puts a run forward.
+already holds, over the four routes above. Five concern an inquiry, which is the
+record of somebody asking and of what came back. One puts a plan forward.
 
 An adapter that can read and not write was once described here as a dry run, and
 that is no longer what it is. A thinking ends in a record whichever conclusion it
@@ -91,8 +107,8 @@ answering a question the keeper deliberately left in two parts.
 
 ## What a thinker is when it gets there
 
-An actor with a credential, the same way a person is. The proposal carries an operation
-and parameters and nothing about who is proposing: the keeper reads that off the
+An actor with a credential, the same way a person is. A proposal carries its runs, each
+an operation and parameters, and nothing about who is proposing: the keeper reads that off the
 authenticated principal, so the token in the configuration is what a thinker
 advises as, and revoking it is how a facility stops one advising.
 
@@ -139,8 +155,8 @@ no half-finished act here.
 
 ## What this page does not promise
 
-**That a proposal is a good idea.** The keeper checks that parameters satisfy the
-operation's schema, and that an override fits the setup it writes over once the
+**That a proposal is a good idea.** The keeper checks that each run's parameters satisfy
+its operation's schema, and that an override fits the setup it writes over once the
 proposal is adopted at a beamline, and nothing checks anything else. A proposal is a
 suggestion that passed those checks, not one that was found sound.
 

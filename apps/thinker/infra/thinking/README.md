@@ -5,15 +5,19 @@ concludes. Until this directory existed there was nothing here to name, so
 an installed thinker had no way to start: the entrypoint imports the
 profile before it reads anything, and a path naming nothing stops it there.
 
-Two of them now, and a deployment picks one by its dotted path. Neither is
-the only possible one: a deployment with a model behind the seam writes its
-own and points `PROFILE_PATH` and `inference.profile` at that instead.
+A deployment picks one by its dotted path. None is the only possible one:
+a deployment with a model behind the seam writes its own and points
+`PROFILE_PATH` and `inference.profile` at that instead.
 
 | profile | reaches | what it is for |
 | --- | --- | --- |
 | `baseline:inference` | Stop, Abstain, Refer | reading a record and reporting, creating no work |
 | `ladder:inference` | those three and Propose | turning a loop deterministically, by raising one value |
+| `chain:inference` | those four | proposing a whole plan, a scan, its move and its processing, and reading it back |
 | `argo:inference` | those four | asking a model through the gateway this facility runs |
+
+Every proposal is a plan. The ladder and the gateway profile put forward a
+plan of one run; the chain puts forward three.
 
 `outcomes.py` holds the record's words for how a step ended and the one
 judgement on them, because every profile has to answer the same first
@@ -70,6 +74,50 @@ A proposal is a record and nothing more. Turning one into work takes a
 second act by somebody else, who states the beamline and the devices it
 may drive, and those are refused unless a standing authorization already
 covers them. So this cannot run anything by itself.
+
+## What the plan-proposing one concludes
+
+The same first three rules, then a chain written for one beamline: a clean
+execution there is answered with a scan, the move of what it wrote to the
+computing facility, and the processing of it there, put forward together.
+
+```
+    the execution ran at another beamline                 ->  Abstain
+    a step that did not finish                            ->  Refer
+    its last run was a process, an objective given        ->  Stop
+    its last run was a process, no objective              ->  Abstain
+    not exactly one active operation under each name      ->  Refer
+    otherwise                                             ->  Propose the plan
+```
+
+```
+    collect  config smoke-19bm     at 19-bm    output runs/<id>/
+    move     path runs/<id>/       from 19-bm  to alcf
+    process  config tomocupy-19bm  at alcf     input runs/<id>/  output runs/<id>_rec/
+```
+
+The id is that of the execution the question was about, and every path is
+placed before the first step runs, because the procedure a plan becomes has
+nowhere to carry a value from one step to the next. A step finished when it
+is done, or when its run was left going elsewhere and the engine has since
+said it completed, which is the reading a conductor makes before walking on.
+
+It reads its own plan back when the question about that plan's execution
+comes. Which operation a step ran is read off the record by name, retired
+ones included, so a process cited by an id since redefined still ends the
+chain. Outcomes decide the stop and datasets are only reported: custody
+records what a process wrote by looking about once a minute, and the
+question is asked within moments of an execution closing, so the answer
+says whether the output is listed yet and stops either way.
+
+The processing is handed the scan's folder, because the file in it is the
+detector's to name and is not known before the scan. A processing that
+takes only a file breaks there, and the first rule refers that.
+
+The beamline, places, operations, setups and parameter names are literals,
+and a check in the development tree that holds the facility's descriptors
+compares each with the descriptor it copies. That check cannot live here,
+for the reason `outcomes.py` gives for its own.
 
 ## Why it is here and not in the package
 

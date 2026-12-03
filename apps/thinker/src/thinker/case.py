@@ -64,6 +64,23 @@ asked for, and reading it is reading the keeper's vocabulary for a run's
 parameters, which this module leaves to whatever reads a case, as it
 leaves the words of an outcome.
 
+## Why a step carries what it produced
+
+Because a plan's results are the datasets its steps left, and an outcome
+alone says only that a step returned. Custody records each dataset against
+the step that produced it, by the id that step was walked under, and the
+execution's own step rows say which composed step each walked one was
+dispatched from. So what a step produced is keyed the way an outcome is,
+by the composed step the record cites, and joined here on that same id.
+
+Each dataset comes with every address custody holds for it, in the
+record's own two words, a scheme and a value. Nothing here reads either:
+which scheme names a place and what a value means inside it is the
+vocabulary of whoever filed it, and the core leaves that to whatever reads
+a case, as it leaves the words of an outcome. An empty list is an answer
+rather than a gap. A step that ended well and recorded nothing is the
+shape this system exists to notice.
+
 ## The risk of carrying the intent, and where it is answered
 
 Something asked to read a procedure will tend to narrate the procedure as
@@ -116,10 +133,10 @@ if TYPE_CHECKING:
 class MismatchedCaseError(ValueError):
     """The record cites a step the procedure does not list.
 
-    Raised when an outcome or a pinned setup is held against a composed
-    step that is not in the procedure it was dispatched from, which can
-    only mean the two halves came from different executions or that one of
-    them was misread on the way in.
+    Raised when an outcome, a pinned setup or a produced dataset is held
+    against a composed step that is not in the procedure it was dispatched
+    from, which can only mean the two halves came from different
+    executions or that one of them was misread on the way in.
 
     Steps with no outcome are not this. They are the ordinary shape of a run
     that stopped early, which is most of what a thinker is asked about.
@@ -205,6 +222,33 @@ class Outcome:
 
 
 @dataclass(frozen=True, slots=True)
+class Address:
+    """Where a dataset can be found, in the words of whoever recorded it.
+
+    The record's own pair, passed through. `scheme` says whose vocabulary
+    `value` is written in, and the record's set of schemes is open, so
+    nothing here holds a list of them or takes a value apart.
+    """
+
+    scheme: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class Dataset:
+    """Something a step produced, as custody records it.
+
+    `addresses` is every address custody holds for it, in the order the
+    record lists them. A dataset a move carried somewhere answers to both
+    ends, which is how a reader tells that the data arrived as well as
+    that the move returned.
+    """
+
+    dataset_id: str
+    addresses: tuple[Address, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Reading:
     """The two halves of an execution, as the record hands them over.
 
@@ -218,6 +262,10 @@ class Reading:
     pinned to a setup, the settings of that revision as the setup holds
     them. A step pinned to none has no entry: one whose operation takes
     no setup, or one dispatched before the record kept pins.
+
+    `produced` is keyed the same way again and holds the datasets custody
+    recorded against each step. A step that produced nothing may have an
+    empty entry or none, and the two read alike.
 
     Nothing here has been paired with anything. Pairing is `assemble`'s
     work, and the separation is the point: an adapter that handed over a
@@ -234,6 +282,7 @@ class Reading:
     asked: Sequence[tuple[str, Mapping[str, object]]]
     became: Mapping[str, Outcome | None]
     pinned: Mapping[str, Mapping[str, object]]
+    produced: Mapping[str, Sequence[Dataset]]
     ended: bool
 
 
@@ -260,6 +309,12 @@ class Step:
     what a run went out with is the one written over the other, which is
     the reader's to work out for the reason `asked` is not interpreted
     here.
+
+    `produced` is what custody recorded against the step, and empty for a
+    step that recorded nothing. It says nothing about whether the step
+    went well, which is `became`'s to say, and the two can disagree in
+    either direction: a step can return cleanly and leave nothing, and a
+    step whose engine failed can still have filed what it wrote first.
     """
 
     index: int
@@ -267,6 +322,7 @@ class Step:
     asked: Mapping[str, object]
     became: Outcome | None
     pinned: Mapping[str, object] | None = None
+    produced: tuple[Dataset, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,15 +395,18 @@ def assemble(reading: Reading, *, objective: str | None = None) -> Case:
     `objective` is the caller's and not the record's, so it is added here
     rather than read out of anything.
 
-    The settings in `pinned` are joined the same way and on the same id,
-    for the same reason: they are keyed by the step the record cites.
+    The settings in `pinned` and the datasets in `produced` are joined the
+    same way and on the same id, for the same reason: they are keyed by
+    the step the record cites.
 
-    A step with no entry in `became` or in `pinned` gets `None` for it and
-    stays in the case. An entry in either naming no step is refused,
-    because that is not a case with an unusual shape, it is two executions.
+    A step with no entry in `became` or in `pinned` gets `None` for it,
+    and one with no entry in `produced` gets nothing produced, and each
+    stays in the case. An entry in any of the three naming no step is
+    refused, because that is not a case with an unusual shape, it is two
+    executions.
     """
     listed = {step_id for step_id, _ in reading.asked}
-    orphaned = sorted({*reading.became, *reading.pinned} - listed)
+    orphaned = sorted({*reading.became, *reading.pinned, *reading.produced} - listed)
     if orphaned:
         raise MismatchedCaseError(
             f"{reading.execution_id}: the record cites {len(orphaned)} step(s) the "
@@ -365,6 +424,7 @@ def assemble(reading: Reading, *, objective: str | None = None) -> Case:
                 asked=detail,
                 became=reading.became.get(step_id),
                 pinned=reading.pinned.get(step_id),
+                produced=tuple(reading.produced.get(step_id, ())),
             )
             for index, (step_id, detail) in enumerate(reading.asked)
         ),
@@ -374,8 +434,10 @@ def assemble(reading: Reading, *, objective: str | None = None) -> Case:
 
 
 __all__ = [
+    "Address",
     "Boundary",
     "Case",
+    "Dataset",
     "MismatchedCaseError",
     "Outcome",
     "Question",

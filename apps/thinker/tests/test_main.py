@@ -16,7 +16,7 @@ import thinker.__main__ as main_module
 from tests._fakes import RecordingKeeper, ScriptedInference, a_case, a_question
 from thinker import intake
 from thinker.__main__ import ALREADY_TAKEN, asked, concluding_for, main, reported
-from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Stop
+from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Run, Stop
 from thinker.config import ConfigError, ThinkerConfig
 from thinker.intake import DEFAULT_WAIT_SECONDS
 from thinker.think import Thought
@@ -108,20 +108,25 @@ def test_reported_carries_what_a_conclusion_said_when_the_record_cannot(
     assert answer["proposal_id"] is None
 
 
-def test_reported_carries_the_operation_and_parameters_only_for_a_proposal() -> None:
+def test_reported_carries_every_run_in_order_only_for_a_proposal() -> None:
     proposed = Thought(
         case=a_case(),
-        conclusion=Propose("op-9", {"exposure": 2}, said="go again"),
+        conclusion=Propose(
+            (Run("op-collect", {"output": "runs/x/"}), Run("op-move", {"path": "runs/x/"})),
+            said="go again",
+        ),
         proposal_id="proposal-1",
         inquiry_id="inquiry-1",
     )
-    assert reported(proposed)["operation_id"] == "op-9"
-    assert reported(proposed)["parameters"] == {"exposure": 2}
+    assert reported(proposed)["runs"] == [
+        {"operation_id": "op-collect", "parameters": {"output": "runs/x/"}},
+        {"operation_id": "op-move", "parameters": {"path": "runs/x/"}},
+    ]
 
     abstained = Thought(
         case=a_case(), conclusion=Abstain(said="nothing"), proposal_id=None, inquiry_id="inquiry-1"
     )
-    assert "operation_id" not in reported(abstained)
+    assert "runs" not in reported(abstained)
 
 
 def test_reported_says_how_much_of_the_case_the_record_actually_covered() -> None:
@@ -140,7 +145,7 @@ def test_reported_says_how_much_of_the_case_the_record_actually_covered() -> Non
 def test_reported_is_json_a_caller_can_read() -> None:
     thought = Thought(
         case=a_case(objective="find the edge"),
-        conclusion=Propose("op-9", {"exposure": 2}, said="go again"),
+        conclusion=Propose((Run("op-9", {"exposure": 2}),), said="go again"),
         proposal_id="proposal-1",
         inquiry_id="inquiry-1",
     )

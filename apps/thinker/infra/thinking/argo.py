@@ -81,7 +81,7 @@ import httpx
 from outcomes import ended_badly, faulted
 from setups import CONFIG, given
 
-from thinker.conclusions import Abstain, Propose, Refer, Stop
+from thinker.conclusions import Abstain, Propose, Refer, Run, Stop
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -316,8 +316,12 @@ def _conclusion(answered: str, run: Step) -> Conclusion:
     if not operation:
         raise NotAnAnswerError("there is no operation to propose, so a proposal cannot be built")
     return Propose(
-        operation_id=str(operation),
-        parameters=cast_parameters(cast("dict[str, Any]", parameters)),
+        runs=(
+            Run(
+                operation_id=str(operation),
+                parameters=cast_parameters(cast("dict[str, Any]", parameters)),
+            ),
+        ),
         said=said,
     )
 

@@ -13,8 +13,8 @@ from thinker.adapters.http_keeper import (
     RequestRefusedError,
     UnknownConclusionError,
 )
-from thinker.case import Boundary, Outcome, Question
-from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Stop
+from thinker.case import Address, Boundary, Dataset, Outcome, Question
+from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Run, Stop
 from thinker.seams import Gathering
 
 if TYPE_CHECKING:
@@ -108,20 +108,48 @@ SETUP: dict[str, Any] = {
 }
 
 
+NOTHING_FILED: dict[str, Any] = {"items": [], "next_cursor": None}
+"""A dataset listing with nothing in it, which is what custody holds for most steps."""
+
+
+def _filed(*datasets: dict[str, Any], next_cursor: str | None = None) -> CannedResponse:
+    """One page of a dataset listing, holding the datasets given."""
+    return CannedResponse(200, {"items": list(datasets), "next_cursor": next_cursor})
+
+
+def _a_dataset(dataset_id: str, *refs: tuple[str, str]) -> dict[str, Any]:
+    """A dataset as the listing shows it, filed against the walked run step."""
+    return {
+        "dataset_id": dataset_id,
+        "execution_id": "exec-1",
+        "step_id": "es2",
+        "external_refs": [{"scheme": scheme, "value": value} for scheme, value in refs],
+        "created_at": "2026-01-01T00:00:00Z",
+    }
+
+
 def _keeper(
     *,
     execution: dict[str, Any] | None = None,
     procedure: dict[str, Any] | None = None,
     posts: dict[str, CannedResponse] | None = None,
     setups: dict[str, CannedResponse] | None = None,
+    filed: dict[str, CannedResponse] | None = None,
 ) -> tuple[HttpKeeper, CannedHttp]:
+    """The adapter over one execution and its procedure.
+
+    Every step's dataset listing answers empty unless `filed` says
+    otherwise, keyed by path and query the way the fake keys them.
+    """
     http = CannedHttp(
         gets={
             "/executions/exec-1": CannedResponse(200, execution if execution else EXECUTION),
             "/procedures/proc-1": CannedResponse(200, procedure if procedure else PROCEDURE),
+            "/datasets": CannedResponse(200, NOTHING_FILED),
             **(setups or {}),
+            **(filed or {}),
         },
-        posts=posts or {"/proposals": CannedResponse(201, {"proposal_id": "proposal-1"})},
+        posts=posts or {"/plans": CannedResponse(201, {"proposal_id": "proposal-1"})},
     )
     return HttpKeeper(http=http, base_url=BASE, token="a-token"), http
 
@@ -213,10 +241,10 @@ def _reported(became: Mapping[str, Outcome | None]) -> dict[str, str | None]:
 
 
 def test_read_asks_for_the_execution_and_then_the_procedure_it_cites() -> None:
-    """Two requests, because the keeper keeps the two halves apart."""
+    """Two requests first, because the keeper keeps the two halves apart."""
     keeper, http = _keeper()
     keeper.read("exec-1")
-    assert http.requested == [("GET", "/executions/exec-1"), ("GET", "/procedures/proc-1")]
+    assert http.requested[:2] == [("GET", "/executions/exec-1"), ("GET", "/procedures/proc-1")]
 
 
 def test_read_keys_each_outcome_by_the_composed_step_it_cites() -> None:
@@ -351,7 +379,7 @@ def test_read_names_the_procedure_by_the_name_the_procedure_gives() -> None:
 def test_read_sends_the_token_on_every_request() -> None:
     keeper, http = _keeper()
     keeper.read("exec-1")
-    assert http.headers_seen == [{"Authorization": "Bearer a-token"}] * 2
+    assert http.headers_seen == [{"Authorization": "Bearer a-token"}] * 4
 
 
 def test_read_refuses_an_execution_the_keeper_does_not_hold() -> None:
@@ -388,9 +416,9 @@ def test_read_asks_for_a_pinned_setup_at_the_revision_the_execution_pinned() -> 
 
     keeper.read("exec-1")
 
-    assert [(path, params) for path, params, _ in http.asked_with][2:] == [
-        ("/setups/setup-1", {"revision": "3"})
-    ]
+    assert [
+        (path, params) for path, params, _ in http.asked_with if path.startswith("/setups")
+    ] == [("/setups/setup-1", {"revision": "3"})]
 
 
 def test_read_keys_pinned_settings_by_the_composed_step_the_pin_sits_on() -> None:
@@ -420,40 +448,136 @@ def test_read_lets_a_pinned_setup_it_could_not_read_through() -> None:
     assert refused.value.path == "/setups/setup-1"
 
 
-def test_propose_sends_the_operation_and_its_parameters() -> None:
+def test_read_keys_what_each_step_produced_by_the_composed_step_it_cites() -> None:
+    """Custody files a dataset under the walked id, and the case keys by the composed one.
+
+    Asking custody by the composed id would find nothing, and the run step
+    would read as one that produced nothing.
+    """
+    keeper, _ = _keeper(
+        filed={
+            "/datasets?step_id=es2": _filed(
+                _a_dataset("ds-1", ("place", "alcf:runs/exec-1/"), ("file", "/data/scan.h5"))
+            )
+        }
+    )
+
+    assert keeper.read("exec-1").produced == {
+        "s1": (),
+        "s2": (
+            Dataset(
+                dataset_id="ds-1",
+                addresses=(
+                    Address(scheme="place", value="alcf:runs/exec-1/"),
+                    Address(scheme="file", value="/data/scan.h5"),
+                ),
+            ),
+        ),
+    }
+
+
+def test_read_asks_what_a_step_produced_even_before_it_reported_an_outcome() -> None:
+    """A detector files its output while the step driving it is still running."""
     keeper, http = _keeper()
-    keeper.propose("op-9", {"exposure": 2})
-    assert http.sent == [("/proposals", {"operation_id": "op-9", "parameters": {"exposure": 2}})]
+
+    keeper.read("exec-1")
+
+    assert [params for path, params, _ in http.asked_with if path == "/datasets"] == [
+        {"step_id": "es1"},
+        {"step_id": "es2"},
+    ]
+
+
+def test_read_follows_a_steps_dataset_listing_to_its_last_page() -> None:
+    """The first page alone would drop whatever custody filed after it."""
+    keeper, _ = _keeper(
+        filed={
+            "/datasets?step_id=es2": _filed(_a_dataset("ds-1"), next_cursor="page-2"),
+            "/datasets?cursor=page-2&step_id=es2": _filed(_a_dataset("ds-2")),
+        }
+    )
+
+    produced = keeper.read("exec-1").produced["s2"]
+
+    assert [dataset.dataset_id for dataset in produced] == ["ds-1", "ds-2"]
+
+
+def test_read_lets_a_dataset_listing_it_could_not_read_through() -> None:
+    """A refused listing is not a step that produced nothing."""
+    keeper, _ = _keeper(filed={"/datasets": CannedResponse(500, text="custody is down")})
+
+    with pytest.raises(RequestRefusedError) as refused:
+        keeper.read("exec-1")
+    assert refused.value.path == "/datasets"
+
+
+def test_propose_sends_every_run_in_the_order_it_was_given() -> None:
+    keeper, http = _keeper()
+
+    keeper.propose((Run("op-collect", {"output": "runs/x/"}), Run("op-move", {"path": "runs/x/"})))
+
+    assert http.sent == [
+        (
+            "/plans",
+            {
+                "runs": [
+                    {"operation_id": "op-collect", "parameters": {"output": "runs/x/"}},
+                    {"operation_id": "op-move", "parameters": {"path": "runs/x/"}},
+                ]
+            },
+        )
+    ]
+
+
+def test_propose_sends_one_run_as_a_plan_of_one() -> None:
+    """One route for every length, so the record holds one kind of proposal."""
+    keeper, http = _keeper()
+
+    keeper.propose((Run("op-9", {"exposure": 2}),))
+
+    assert http.sent == [
+        ("/plans", {"runs": [{"operation_id": "op-9", "parameters": {"exposure": 2}}]})
+    ]
 
 
 def test_propose_returns_the_id_the_keeper_gave_the_proposal() -> None:
-    keeper, _ = _keeper(posts={"/proposals": CannedResponse(201, {"proposal_id": "proposal-42"})})
-    assert keeper.propose("op-9", {}) == "proposal-42"
+    keeper, _ = _keeper(posts={"/plans": CannedResponse(201, {"proposal_id": "proposal-42"})})
+    assert keeper.propose((Run("op-9", {}),)) == "proposal-42"
 
 
 def test_propose_lets_a_refusal_of_the_operations_schema_through() -> None:
     """A proposal that could not have run is worth more as an error than a row."""
-    keeper, _ = _keeper(posts={"/proposals": CannedResponse(400, text="exposure must be a number")})
+    keeper, _ = _keeper(
+        posts={"/plans": CannedResponse(400, text="Run 0 cannot run with these values")}
+    )
     with pytest.raises(RequestRefusedError) as refused:
-        keeper.propose("op-9", {"exposure": "two"})
+        keeper.propose((Run("op-9", {"exposure": "two"}),))
     assert refused.value.status == 400
-    assert "exposure must be a number" in str(refused.value)
+    assert "Run 0 cannot run with these values" in str(refused.value)
+
+
+def test_propose_lets_a_retired_operation_through_as_a_refusal() -> None:
+    """The status a claim reads as somebody else's question is a fault here."""
+    keeper, _ = _keeper(posts={"/plans": CannedResponse(409, text="operation retired")})
+    with pytest.raises(RequestRefusedError) as refused:
+        keeper.propose((Run("op-9", {}),))
+    assert refused.value.status == 409
 
 
 def test_propose_refuses_an_answer_that_is_not_the_created_status() -> None:
     """200 on a route that creates something means the keeper is not the keeper."""
-    keeper, _ = _keeper(posts={"/proposals": CannedResponse(200, {"proposal_id": "p"})})
+    keeper, _ = _keeper(posts={"/plans": CannedResponse(200, {"proposal_id": "p"})})
     with pytest.raises(RequestRefusedError):
-        keeper.propose("op-9", {})
+        keeper.propose((Run("op-9", {}),))
 
 
 def test_a_refusal_names_the_method_and_path_that_drew_it() -> None:
-    keeper, _ = _keeper(posts={"/proposals": CannedResponse(403, text="not granted")})
+    keeper, _ = _keeper(posts={"/plans": CannedResponse(403, text="not granted")})
     with pytest.raises(RequestRefusedError) as refused:
-        keeper.propose("op-9", {})
+        keeper.propose((Run("op-9", {}),))
     assert refused.value.method == "POST"
-    assert refused.value.path == "/proposals"
-    assert "POST /proposals: 403" in str(refused.value)
+    assert refused.value.path == "/plans"
+    assert "POST /plans: 403" in str(refused.value)
 
 
 INQUIRY: dict[str, Any] = {
@@ -570,7 +694,7 @@ def test_claim_raises_on_an_id_naming_no_inquiry() -> None:
 @pytest.mark.parametrize(
     ("conclusion", "word"),
     [
-        (Propose("op-9", {"exposure": 2}, said="again"), "Propose"),
+        (Propose((Run("op-9", {"exposure": 2}),), said="again"), "Propose"),
         (Stop(said="met"), "Stop"),
         (Abstain(said="nothing"), "Abstain"),
         (Refer(said="look"), "Refer"),
@@ -612,7 +736,7 @@ def test_answer_names_the_proposal_on_the_arm_that_wrote_one() -> None:
 
     keeper.answer(
         "inquiry-1",
-        Propose("op-9", {}, said="again"),
+        Propose((Run("op-9", {}),), said="again"),
         Boundary(observed_step_count=2, execution_ended=True),
         "proposal-42",
     )
@@ -731,3 +855,30 @@ def test_a_refused_lookup_raises_rather_than_reading_as_an_empty_facility() -> N
 
     with pytest.raises(RequestRefusedError):
         keeper.datasets("step-1")
+
+
+def test_operations_asks_for_every_one_under_the_name_retired_ones_included() -> None:
+    """A step walked before its operation was redefined cites the retired id."""
+    keeper, http = _gathering(
+        **{"/operations": CannedResponse(200, {"items": [], "next_cursor": None})}
+    )
+
+    keeper.operations("process")
+
+    assert http.asked_with[0][1] == {"name": "process", "include_retired": "true"}
+
+
+def test_operations_follows_the_listing_to_its_last_page() -> None:
+    """A name is not unique in the record, so the one wanted may be on any page."""
+    first = {"items": [{"operation_id": "op-new"}], "next_cursor": "page-2"}
+    last = {"items": [{"operation_id": "op-old"}], "next_cursor": None}
+    keeper, _ = _gathering(
+        **{
+            "/operations?include_retired=true&name=process": CannedResponse(200, first),
+            "/operations?cursor=page-2&include_retired=true&name=process": CannedResponse(
+                200, last
+            ),
+        }
+    )
+
+    assert [row["operation_id"] for row in keeper.operations("process")] == ["op-new", "op-old"]

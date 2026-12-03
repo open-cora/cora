@@ -1,20 +1,25 @@
-"""The five keeper seams over its HTTP API, which is the only way in.
+"""Every keeper seam over its HTTP API, which is the only way in.
 
 Every call here goes out. The keeper holds no registry of thinkers and
 dials nothing, so what this reads and what it writes leave through the same
 surface every other client uses.
 
-## Seven verbs over nine routes
+## Seven verbs over ten routes
 
     take      GET  /inquiries?status=Open&limit=1&wait=
     read      GET  /executions/{execution_id}
               GET  /procedures/{procedure_id}
               GET  /setups/{setup_id}?revision=
+              GET  /datasets?step_id=
     ask       POST /inquiries
     read_inquiry GET  /inquiries/{inquiry_id}
     claim     POST /inquiries/{inquiry_id}/claim
     answer    POST /inquiries/{inquiry_id}/answer
-    propose   POST /proposals
+    propose   POST /plans
+
+Four more answer the gathering seam off the same record, and hand back
+what it sent: `execution`, `operation_schema` from `GET /operations/{id}`,
+`datasets`, and `operations` from `GET /operations?name=`.
 
 `take` and `read_inquiry` answer the same three facts off the same record,
 and both are here because they are asked at different moments. One names
@@ -31,6 +36,20 @@ to. The pin is on the execution's step and the override on the
 procedure's, so the settings go back as the revision holds them, keyed
 like an outcome, and nothing is written over them here. Applying the
 override would mean pairing the halves, which is not this adapter's to do.
+
+Every step costs one more again, for what custody recorded against it.
+Custody keys a dataset by the id the step was walked under, and the
+execution's own row for that step names the composed step it came from,
+so the datasets go back keyed by the composed step, like an outcome. That
+is the record's own correspondence read off one row, and nothing is
+inferred to make it.
+
+## Why every proposal goes to the plan route
+
+A run proposed alone is a plan of one, and the keeper reads a plan of one
+exactly as it reads a proposal made through its older route. So one verb
+and one route serve both, and the record holds one kind of event for
+everything this thinker advises, whatever the length.
 
 ## The join is by id, and the keeper names the key
 
@@ -64,11 +83,13 @@ compared against the single value the keeper calls terminal.
 
 ## What a refusal on a proposal means
 
-A 400 is the keeper saying the values do not satisfy the schema the
-operation declares. It travels as an error rather than becoming a quieter
-conclusion, because a proposal that could not have run is worth more as a
-failure than as a row: something concluded a run that was never possible,
-and turning that into an abstention would file the evidence away.
+A 400 is the keeper saying one run's values do not satisfy the schema its
+operation declares, and it names the run. A 422 is a plan of no runs or of
+more than the keeper takes. Both travel as errors rather than becoming a
+quieter conclusion, because a proposal that could not have run is worth
+more as a failure than as a row: something concluded a plan that was never
+possible, and turning that into an abstention would file the evidence
+away.
 
 ## Why a refused claim is the one status that is not an error
 
@@ -100,13 +121,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol, runtime_checkable
 
-from thinker.case import Outcome, Question, Reading
+from thinker.case import Address, Dataset, Outcome, Question, Reading
 from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Stop
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from thinker.case import Boundary
+    from thinker.conclusions import Run
 
 
 CONCLUSIONS: Final[dict[type[Conclusion], str]] = {
@@ -231,14 +253,17 @@ class RequestRefusedError(KeeperError):
     Carries the status, because the statuses mean different things and only
     the caller can decide what to do about one:
 
-        400  the parameters do not satisfy the operation's schema. whatever
-             concluded this proposed a run that could not have happened.
+        400  a run's parameters do not satisfy its operation's schema.
+             whatever concluded this proposed a run that could not have
+             happened.
         401  no credential was accepted. configuration.
         403  this thinker is registered and is not granted that command.
              also configuration.
         404  nothing has that id, which means this thinker was pointed at
              an execution, a procedure, a setup revision or an operation
              the keeper does not hold.
+        409  a proposed run cites an operation the record has retired. on
+             a claim the same status is no refusal and never arrives here.
 
     A transport failure is not this. It leaves the HTTP client unchanged,
     because a request that never arrived and a request that was turned down
@@ -255,7 +280,7 @@ class RequestRefusedError(KeeperError):
 
 @dataclass(slots=True)
 class HttpKeeper:
-    """Reads an execution against its procedure, and puts a run forward.
+    """Reads an execution against its procedure, and puts a plan forward.
 
     `base_url` and `token` rather than a configuration object, so this
     module stays reachable without one: it needs two strings, and a test
@@ -283,11 +308,16 @@ class HttpKeeper:
         that a case cannot end up naming one procedure and listing the
         steps of another.
 
-        Each pinned setup is read last, at the revision the execution
+        Each pinned setup is read next, at the revision the execution
         pinned and no other, because a setup revised since dispatch is not
         what the run was given. One that cannot be read raises like any
         other refused request rather than leaving its step without
         settings, which would read as a step the record pinned to nothing.
+
+        What each walked step produced is read last, every page of it, and
+        for every step whether or not it reported an outcome: a detector
+        files its output while the step that drove it is still running, so
+        a step with no outcome yet is not a step with nothing to show.
 
         Nothing is paired here. The two halves go back as they were read,
         keyed the way the keeper keys them, and the core joins them.
@@ -307,6 +337,10 @@ class HttpKeeper:
                 str(step["procedure_step_id"]): self._settings(step["setup"])
                 for step in walked
                 if step["setup"] is not None
+            },
+            produced={
+                str(step["procedure_step_id"]): self._produced(str(step["step_id"]))
+                for step in walked
             },
             ended=str(execution["status"]) == ENDED,
         )
@@ -443,8 +477,13 @@ class HttpKeeper:
         if response.status_code != 204:
             raise RequestRefusedError(response.status_code, response.text, method="POST", path=path)
 
-    def propose(self, operation_id: str, parameters: Mapping[str, object]) -> str:
-        """Put a run forward, and return the id of the proposal that records it.
+    def propose(self, runs: Sequence[Run]) -> str:
+        """Put a plan forward, and return the id of the proposal that records it.
+
+        The runs go in the order given, which is the order they are meant
+        to run, and one run goes the same way as a plan of one. A 404 or a
+        409 is a run citing an operation the record does not hold or has
+        retired, and travels as an error like a 400 does.
 
         No idempotency key. The route takes one, and a thinker has nothing
         to put in it: two thinkings over one execution are two acts of
@@ -453,10 +492,15 @@ class HttpKeeper:
         because it retries a turn that wrote nothing rather than an act
         half done.
         """
-        path = "/proposals"
+        path = "/plans"
         response = self.http.post(
             self._url(path),
-            json={"operation_id": operation_id, "parameters": dict(parameters)},
+            json={
+                "runs": [
+                    {"operation_id": run.operation_id, "parameters": dict(run.parameters)}
+                    for run in runs
+                ]
+            },
             headers=self._headers(),
         )
         if response.status_code != 201:
@@ -500,10 +544,47 @@ class HttpKeeper:
         items: Sequence[Mapping[str, Any]] = listed.get("items") or []
         return items
 
+    def operations(self, name: str) -> Sequence[Mapping[str, Any]]:
+        """Every operation the record holds under one name, retired ones included.
+
+        Every page of them, as the record holds them. A name is not unique
+        in the record, and a step walked before its operation was redefined
+        cites the id it was walked under, which is retired now and still
+        the operation that step ran.
+        """
+        return tuple(self._every("/operations", {"name": name, "include_retired": "true"}))
+
     def _settings(self, pin: Mapping[str, Any]) -> dict[str, object]:
         """The settings one pinned revision holds, read at that revision."""
         setup = self._get(f"/setups/{pin['setup_id']}", params={"revision": str(pin["revision"])})
         return dict(setup["settings"])
+
+    def _produced(self, step_id: str) -> tuple[Dataset, ...]:
+        """Every dataset custody recorded against one walked step, and where each is held."""
+        return tuple(
+            Dataset(
+                dataset_id=str(item["dataset_id"]),
+                addresses=tuple(
+                    Address(scheme=str(ref["scheme"]), value=str(ref["value"]))
+                    for ref in item["external_refs"]
+                ),
+            )
+            for item in self._every("/datasets", {"step_id": step_id})
+        )
+
+    def _every(self, path: str, params: Mapping[str, str]) -> Iterator[Mapping[str, Any]]:
+        """Every row of a paged listing, following its cursor to the last page.
+
+        The cursor is sent back exactly as it came and never read, because
+        the keeper calls it opaque and free to change.
+        """
+        cursor: str | None = None
+        while True:
+            page = self._get(path, params={**params, "cursor": cursor} if cursor else params)
+            yield from page["items"]
+            cursor = page["next_cursor"]
+            if cursor is None:
+                return
 
     def _get(
         self,

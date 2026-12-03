@@ -96,7 +96,7 @@ def think(
     advising: Advising,
     concluding: Concluding,
 ) -> Thought:
-    """Answer one question, and put a run forward if that is the conclusion.
+    """Answer one question, and put a plan forward if that is the conclusion.
 
     The question carries both things this used to take separately: which
     execution to read, and what the thinking is toward. The objective now
@@ -114,11 +114,7 @@ def think(
     case = assemble(observing.read(question.execution_id), objective=question.objective)
     conclusion = concluding.conclude(case)
 
-    proposal_id = (
-        advising.propose(conclusion.operation_id, conclusion.parameters)
-        if isinstance(conclusion, Propose)
-        else None
-    )
+    proposal_id = advising.propose(conclusion.runs) if isinstance(conclusion, Propose) else None
     advising.answer(question.inquiry_id, conclusion, case.boundary(), proposal_id)
 
     return Thought(

@@ -241,8 +241,8 @@ def test_a_proposal_carries_the_operation_the_run_named() -> None:
     said = thinking.conclude(_case())
 
     assert isinstance(said, Propose)
-    assert said.operation_id == OPERATION
-    assert said.parameters == {"NumAngles": 16}
+    assert [run.operation_id for run in said.runs] == [OPERATION]
+    assert said.runs[0].parameters == {"NumAngles": 16}
 
 
 @pytest.mark.parametrize(
@@ -358,6 +358,10 @@ class CannedRecord:
     def datasets(self, step_id: str) -> list[Mapping[str, Any]]:
         self.asked_steps.append(step_id)
         return [{"dataset_id": "d1"}] if step_id == WALKED_STEP else []
+
+    def operations(self, name: str) -> list[Mapping[str, Any]]:
+        _ = name
+        return []
 
 
 def test_what_the_record_adds_reaches_the_prompt() -> None:

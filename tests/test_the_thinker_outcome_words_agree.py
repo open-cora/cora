@@ -27,7 +27,11 @@ is indistinguishable from a facility whose runs are all unremarkable.
 The engine words are the sharper half. If those stop matching, a run whose
 engine failed is read as a run that worked. The advisory profile then
 concludes the objective was met on data that was never taken, and the
-proposing one asks for twice as much of whatever just failed.
+ladder asks for twice as much of whatever just failed.
+
+The word for a run left going elsewhere, and the engine's word for one that
+finished, drift the other way. If either stops matching, the chain profile
+reads every such step as one that never finished and refers a plan that ran.
 
 ## Why the words are read rather than imported
 
@@ -64,8 +68,10 @@ ENGINE_STATES = "EngineState"
 COPIES: dict[str, tuple[str, str]] = {
     "DONE": (OUTCOMES, "DONE"),
     "BROKEN": (OUTCOMES, "BROKEN"),
+    "HANDED_OFF": (OUTCOMES, "HANDED_OFF"),
     "ABORTED": (ENGINE_STATES, "ABORTED"),
     "FAILED": (ENGINE_STATES, "FAILED"),
+    "COMPLETED": (ENGINE_STATES, "COMPLETED"),
 }
 """Each name the profile binds, and the enumeration member it must equal.
 
