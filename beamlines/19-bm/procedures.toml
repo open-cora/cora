@@ -22,31 +22,34 @@
 # keeper can retire one, which stops its dispatch, but retiring deletes
 # nothing, so whatever is seeded is in the facility's record permanently.
 #
-# ## Two rows, one name
+# ## One row where there were two
 #
-# Both rows are the same routine. The confirmed one claims the simulator
-# this beamline serves; the unconfirmed one records what the same routine
-# would claim against the hardware. When the beamline confirms the second,
-# it replaces the first rather than joining it.
+# The scan was written as a pair under one name: a confirmed row claiming
+# the simulator this beamline served, and an unconfirmed one recording what
+# the same routine would claim against the hardware, which on confirmation
+# would replace the first rather than join it. The simulator row is gone
+# from this file, so the hardware draft stands alone and nothing here
+# confirms a scan.
 #
 # A name is this system's own label, so it carries no beamline, no mention
 # of the simulator and no ordinal.
 #
-# ## The confirmed row claims the simulator and runs only against it
+# ## Why the simulator row went
 #
 # Scopes say what a row claims. What it drives is the engine's
 # `run.prefix`, which lives in the conductor's configuration on the host
 # and not here. On 20261103 the 19-BM conductor was repointed from
-# `corasim19bm:TomoScan:` to `19bm:TomoScan:`, and the rows below were not
-# touched, because nothing in this file connects the two.
+# `corasim19bm:TomoScan:` to `19bm:TomoScan:`, and the confirmed row, which
+# claimed `corasim19bm:`, was not touched, because nothing in this file
+# connects the two.
 #
 # The conductor does. It declines a step whose claim falls outside the
-# station its engine drives, before the claim is taken, so while it drives
-# the station's server the confirmed row is declined rather than run there.
-# It runs when the conductor is pointed back at the simulator, which is how
-# a scan has been proven here. beamlines/verify_hosts.py reports a row whose
-# claim the engine's prefix does not cover, so a repoint is noticed without
-# a dispatch to notice it.
+# station its engine drives, before the claim is taken, so from the repoint
+# on every dispatch of that row was declined, and beamlines/verify_hosts.py,
+# which reports a row whose claim the engine's prefix does not cover, said
+# so whenever it ran. A routine that can only be refused is not one to go
+# on offering, so it was dropped here and retired in the keeper, which
+# keeps it readable and dispatches it to nothing.
 #
 # ## What a run step has to declare, and why
 #
@@ -82,29 +85,30 @@
 #
 # The detector is absent for the reason it is absent everywhere here: it is
 # named as a prefix, which is a namespace rather than a record.
+#
+# ## Why confirming it would not make it run
+#
+# The conductor compares a claim with the station its engine drives, and
+# it takes that station from the first segment of the engine's prefix:
+# `19bm:` for `19bm:TomoScan:`. The rotation stage is `19bmSoft:aero:m1`,
+# outside it, and so is every device this beamline's register holds, all
+# under `19bmSoft:` or `19bmHXP:`. So this row, confirmed as written,
+# would be declined exactly as the simulator row was. A scan here waits on
+# that comparison covering the namespaces this beamline's devices use,
+# which is the conductor's to change and not this file's.
 
 beamline = "19-bm"
 
 # ## The scan, collected with a setup
 #
-# The pair below runs `collect`, so its settings are a setup rather than
-# values on the step. It replaced a "Tomography scan" pair that ran
-# `tomography_scan` with its two values written on the step, which was
-# retired when 19-BM's conductor switched to `collect`; the keeper keeps the
-# retired row, readable, and nothing can dispatch it. The name differs
-# because a row resolves by its name and what it claims, so a collect row
-# named like the old pair would have resolved as already defined and never
-# been seeded.
-
-[[procedure]]
-name = "Smoke-test scan"
-confirmed = true
-
-  [[procedure.step]]
-  kind = "run"
-  operation = "collect"
-  scopes = ["corasim19bm:"]
-  parameters = { config = "smoke-19bm" }
+# The row below runs `collect`, so its settings are a setup rather than
+# values on the step. It and the simulator row it was written beside
+# replaced a "Tomography scan" pair that ran `tomography_scan` with its two
+# values written on the step, which was retired when 19-BM's conductor
+# switched to `collect`; the keeper keeps the retired row, readable, and
+# nothing can dispatch it. The name differs because a row resolves by its
+# name and what it claims, so a collect row named like the old pair would
+# have resolved as already defined and never been seeded.
 
 [[procedure]]
 name = "Smoke-test scan"
@@ -130,8 +134,9 @@ confirmed = false
 #
 # That is no longer the reason. A bridge IOC runs on the beamline's own
 # machine and serves the two records at 19bm:TomoScan:, so both answer
-# and the adapter gets past them. What the scan waits on now is the two
-# decisions below rather than a missing record.
+# and the adapter gets past them. What the scan waits on now is the
+# station comparison above, and then a confirmation, rather than a missing
+# record.
 #
 # A set still needs none of that. It writes one record and reads it back,
 # which is why it is the smaller thing to dispatch first.
@@ -141,8 +146,8 @@ confirmed = false
 # The second one is what makes this safe to dispatch more than once.
 # Whatever is seeded can be run again by anyone who can dispatch until
 # somebody retires it, and one that ends where it started leaves nothing
-# to undo. It also walks more than one step, which the simulator
-# procedure does not.
+# to undo. It also walks more than one step, which the scan above does
+# not.
 #
 # Five degrees and zero are not arbitrary. The stage was swept over its
 # full working range and its readback characterised, so these two
@@ -155,26 +160,26 @@ confirmed = false
 # it. That is a decision for whoever owns the beamline time, not a
 # formality, and it is why the word is here rather than inferred.
 #
-# The conductor also has to allow it. control.writable is the fence a
-# step is checked against, and it names the simulator prefix alone
-# today, so this step is refused until it names this record too. The
-# record is written out in full rather than as a prefix, because the
-# check is a prefix match and the shortest fence that admits this motor
-# is the motor.
+# The conductor also has to allow it. control.writable is the fence a set
+# step is checked against, and a conductor whose fence does not name this
+# record refuses the step. The record is written out in full there rather
+# than as a prefix, because the check is a prefix match and the shortest
+# fence that admits this motor is the motor. What a conductor's fence
+# names is its host's configuration and not this file's;
+# beamlines/verify_hosts.py reads it and reports a confirmed set step it
+# does not cover.
 #
-# ## What that fence does not cover, which matters for the scan
+# ## What that fence does not cover, and what does
 #
-# A step's scopes are a claim and not a fence on the engine. The ledger
-# uses them so two conductors cannot drive one axis at once, and nothing
-# compares them to the prefix the engine was configured with: that
-# prefix is a deployment's fact, the way a transfer's collections are.
-#
-# So the confirmed row at the top of this file, which claims
-# corasim19bm: and is in the keeper now, would start a scan on whatever
-# acquisition server its conductor is pointed at. While that conductor
-# names the simulator the two agree. Pointing it at 19bm:TomoScan:
-# without retiring that row leaves a seeded procedure that reads as a
-# simulation and runs on the station.
+# A run step's scopes are a claim and not a fence on the engine. The
+# ledger uses them so two conductors cannot drive one axis at once, and
+# the prefix the engine drives is a deployment's fact, the way a
+# transfer's collections are. When this was first written nothing
+# compared the two, so a confirmed row claiming the simulator would have
+# started a scan on whatever server its conductor was pointed at. The
+# conductor now compares them, against the station described at the top
+# of this file, and declines the step instead, which is what left the
+# simulator row with nothing to do here.
 
 [[procedure]]
 name = "Sample rotation check"
@@ -255,6 +260,11 @@ confirmed = false
 
 # ## Procedures the record holds and this file no longer does
 #
+# The confirmed "Smoke-test scan" over `corasim19bm:` is the newest. It
+# claimed the simulator this beamline's conductor drove until the repoint
+# described at the top of this file, and it is retired, so the record
+# keeps it and nothing can dispatch it.
+#
 # Each dataset here was first moved by a row running `transfer`, the
 # one-way operation `move` replaced: "Move a dataset to the computing
 # facility" for the truncated file described below and "Move monet 0006
@@ -295,9 +305,9 @@ confirmed = false
 # resolves a row by its name and what it claims rather than by what it
 # carries, so repointing a row resolves as already defined and seeds
 # nothing. A procedure per dataset does not scale past a demonstration,
-# and the keeper already has the answer: compose_one_run mints a one step
-# procedure around an operation and its parameters, per run, which is what
-# the agent-driven path uses. These rows are hand authored for runs no
+# and the keeper already has the answer: adopting a proposal composes a
+# procedure around the operations and parameters its runs name, which is
+# what the agent-driven path uses. These rows are hand authored for runs no
 # proposal asked for. A run an adopted proposal asked for needs no row
 # here: its adoption composes the procedure, and beamlines/verify_state.py
 # lists that procedure apart rather than as unexpected.

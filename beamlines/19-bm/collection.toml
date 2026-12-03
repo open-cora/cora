@@ -20,7 +20,7 @@
 # Which server that is, the station's or the simulator beside it, is the
 # conductor's configuration on its host, so one setup serves both.
 #
-# smoke-19bm is the smoke-test size the tomography_scan rows here carry.
+# smoke-19bm is the smoke-test size the tomography_scan rows here carried.
 # Those rows left the rotation to whatever the server held, and a setup is
 # written whole, so its start and step are written out: the values the
 # simulator serves until told otherwise. It is not a measurement and not

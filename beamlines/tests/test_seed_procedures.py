@@ -88,12 +88,12 @@ def test_a_confirmed_procedure_absent_from_the_keeper_is_defined() -> None:
             return httpx.Response(201, json={"procedure_id": str(_OPERATION)})
         return httpx.Response(200, json={"items": [], "next_cursor": None})
 
-    register = _register()
+    register = _register("7-bm")
     # The row this is about, named rather than counted. Feeding every
     # confirmed row and asserting one was posted made this a test of how
     # many rows the register happens to confirm, which broke the day a
     # second one was.
-    wanted = [p for p in register.procedures if p.confirmed and p.name == "Smoke-test scan"]
+    wanted = [p for p in register.procedures if p.confirmed and p.name == "Tomography scan"]
     assert len(wanted) == 1, "the register no longer confirms exactly one row by that name"
 
     with _client(handler) as client:
@@ -101,9 +101,9 @@ def test_a_confirmed_procedure_absent_from_the_keeper_is_defined() -> None:
 
     assert status == 0
     assert len(posted) == 1
-    assert posted[0]["beamline"] == "19-bm"
-    assert posted[0]["steps"][0]["operation_id"] == str(_COLLECT)
-    assert posted[0]["steps"][0]["scopes"] == ["corasim19bm:"]
+    assert posted[0]["beamline"] == "7-bm"
+    assert posted[0]["steps"][0]["operation_id"] == str(_OPERATION)
+    assert posted[0]["steps"][0]["scopes"] == ["corasim7bm:"]
 
 
 def test_a_dry_run_sends_nothing() -> None:
@@ -118,13 +118,17 @@ def test_a_procedure_sharing_a_name_and_claiming_otherwise_is_not_mistaken_for_i
     call the confirmed row present, skipping a procedure that is not
     there.
     """
-    register = _register()
+    register = _register("7-bm")
     drafted = next(p for p in register.procedures if not p.confirmed)
     confirmed = next(p for p in register.procedures if p.confirmed)
     assert drafted.name == confirmed.name, "this test needs the two rows to share a name"
+    posted: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
+            import json
+
+            posted.append(json.loads(request.content))
             return httpx.Response(201, json={"procedure_id": str(_OPERATION)})
         if request.url.path.startswith("/procedures/"):
             return httpx.Response(
@@ -134,7 +138,7 @@ def test_a_procedure_sharing_a_name_and_claiming_otherwise_is_not_mistaken_for_i
         return httpx.Response(
             200,
             json={
-                "items": [{"procedure_id": "held", "beamline": "19-bm", "name": drafted.name}],
+                "items": [{"procedure_id": "held", "beamline": "7-bm", "name": drafted.name}],
                 "next_cursor": None,
             },
         )
@@ -142,6 +146,10 @@ def test_a_procedure_sharing_a_name_and_claiming_otherwise_is_not_mistaken_for_i
     with _client(handler) as client:
         status = seed(client, _narrowed(register, [confirmed]), _OPERATIONS, dry_run=False)
     assert status == 0
+    assert [sent["steps"][0]["scopes"] for sent in posted] == [list(claims(confirmed))], (
+        "the held row shares the name and claims otherwise, so the confirmed row is not "
+        "there and has to be defined rather than skipped as already present"
+    )
 
 
 def test_an_operation_nothing_has_defined_stops_the_run() -> None:

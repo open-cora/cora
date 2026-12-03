@@ -342,14 +342,14 @@ def test_a_retired_copy_of_an_unconfirmed_procedure_breaches_no_gate() -> None:
 def test_a_confirmed_procedure_whose_only_copy_is_retired_is_missing() -> None:
     held = [
         {**row, "status": "Retired"}
-        if row["beamline"] == "19-bm" and row["name"] == "Smoke-test scan"
+        if row["beamline"] == "7-bm" and row["name"] == "Tomography scan"
         else row
         for row in _every_confirmed_procedure()
     ]
     with _client({"/procedures": held}) as client:
         gap = check_procedures(client, TREE)
-    assert gap.missing == ["19-bm 'Smoke-test scan' over corasim19bm:"]
-    assert gap.retired == ["19-bm 'Smoke-test scan'"]
+    assert gap.missing == ["7-bm 'Tomography scan' over corasim7bm:"]
+    assert gap.retired == ["7-bm 'Tomography scan'"]
 
 
 def _a_procedure(procedure_id: str, name: str, *scopes: str) -> dict[str, object]:
@@ -522,6 +522,6 @@ def test_the_stub_is_built_from_the_registers_it_is_compared_against() -> None:
     pass while comparing nothing.
     """
     assert len(_every_registered_device()) >= 90
-    assert len(_every_confirmed_procedure()) == 6
+    assert len(_every_confirmed_procedure()) == 5
     assert len(_every_registered_setup()) == 2
     assert json.dumps(_every_registered_device()[0])
