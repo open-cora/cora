@@ -74,7 +74,7 @@ deployment can do.
 | `zmq_subscription` | the same, over documents | Reads an engine's document stream. It has read a real engine and reported from it, but never one a conductor was driving. |
 | `capture_replay` | the same, from a file | Replays a committed recording, which is how the suite runs with no engine, no store and no beamline. |
 | `bluesky_documents` | translation behind the two above | Documents in, intents out. Pure, so every result from driving a real engine is re-asserted against the captured file with nothing running. |
-| `http_keeper` | `Reporting`, `Filing`, `Cataloguing`, `Tracking`, `Placing` | Writes what happened to the record, and reads what a poller is still owed an account of. This is what beamline deployments run. |
+| `http_keeper` | `Reporting`, `Filing`, `Cataloguing`, `Tracking`, `Placing` | Writes what happened to the record, and follows the keeper's log for what a poller is still owed an account of. This is what beamline deployments run. |
 | `dxchange_hdf5` | `Describing` | Opens the filed HDF5 and measures it, so a description tracks the file rather than restating the request. Beamline deployments run this. |
 | `http_store` | `Locating` | Resolves a name to an address. No deployment configures a store, so this seam is empty everywhere and an address in the record is a path nothing resolves. |
 | `globus_transfer_tasks` | `Watching` | Asks Globus how a move a walk handed off turned out. A poller runs it where Globus is reachable. |

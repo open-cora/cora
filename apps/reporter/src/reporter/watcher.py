@@ -21,8 +21,9 @@ library and its siblings, and names a Protocol wherever it needs a service.
 
 Every handover the record is still owed an account of, asked after once.
 Work still going is left alone and comes round again next pass, which
-for a reconstruction is most passes. A pass that finds nothing costs one
-listing.
+for a reconstruction is most passes. The record answers from its own
+log, read onward from where the last pass stopped, so a pass that finds
+nothing costs one read of it.
 
 Each handover is resolved on its own. One that raises does not stop the
 pass, because the far sides are independent and a service being down is
@@ -34,10 +35,10 @@ With custody handed in, each pass also records the dataset each finished
 process wrote at its output folder, and then every dataset a finished move
 carried at the place it reached. Outputs go first, so a move that finished
 in the same pass as the process before it carries what that process wrote.
-It reads the same ended and parked executions the handovers come from, and
-`reporter.placing` holds the rule for what counts as carried. Off unless
-asked, because it writes to custody and the deployment's keeper has to
-grant that first.
+It looks back over the newest ended and parked executions the record
+follows, and `reporter.placing` holds the rule for what counts as
+carried. Off unless asked, because it writes to custody and the
+deployment's keeper has to grant that first.
 
 ## What it does not do
 

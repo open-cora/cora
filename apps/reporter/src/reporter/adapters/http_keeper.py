@@ -17,12 +17,13 @@ is nothing to create, nothing to resolve, and no configured routine to
 check at startup. That left two, and the manifests route arrived later
 than either of them.
 
-Two more classes ask the record rather than tell it. `HttpTracking` reads
-which handed-off work is still owed an ending and which moves and
-processes finished, and `HttpPlacing` asks custody which datasets sit
-under a path, records where each one a move carried arrived, and records
-the dataset a process wrote:
+Two more classes ask the record rather than tell it. `HttpTracking`
+follows the keeper's log for which handed-off work is still owed an
+ending and which moves and processes finished, and `HttpPlacing` asks
+custody which datasets sit under a path, records where each one a move
+carried arrived, and records the dataset a process wrote:
 
+    GET  /events?after=&limit=                       what the log says next
     GET  /datasets?address_scheme=&address_prefix=   which sit under a path
     POST /datasets/{id}/addresses                     and where one arrived
     POST /datasets                                    and what a process wrote
@@ -89,6 +90,7 @@ request instead of sending it.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID
 
@@ -197,60 +199,126 @@ class HttpQuerying(Protocol):
     ) -> Response: ...
 
 
-ACCOUNTED_FOR: Final = frozenset({"Completed", "Aborted", "Failed"})
-"""Engine states that mean a run already has an ending in the record.
+LOG: Final = "/events"
+LOG_PAGE: Final = 500
+"""Where the keeper's log is read, and the most one read of it returns.
 
-A step whose run is in one of these needs nothing further asked about
-it, whatever the service still says. Anything else, including nothing
-at all, is a handover waiting on an account.
+A catch-up always asks for the most, so following the log costs one
+request a pass when little has happened and few when much has.
 """
 
-DONE: Final = "Done"
+EXECUTION: Final = "Execution"
+DISPATCHED: Final = "ExecutionDispatched"
+HANDED_OFF: Final = "ExecutionStepHandedOff"
+DONE: Final = "ExecutionStepDone"
+PARKED: Final = "ExecutionParked"
+CLAIMED: Final = "ExecutionClaimed"
+ENDED: Final = "ExecutionEnded"
+"""The stream and the events a poller folds, by the names the keeper's log gives them.
+
+The dispatch is the one event that names a beamline and the only one that
+lists the steps, so it opens what is followed. A handoff and a step done
+name a step by its index into that list; the engine endings below name it
+by id.
+"""
+
+ENGINE_ENDINGS: Final = {
+    "ExecutionStepEngineCompleted": "Completed",
+    "ExecutionStepEngineAborted": "Aborted",
+    "ExecutionStepEngineFailed": "Failed",
+}
 COMPLETED: Final = "Completed"
-"""The two ways a step's work is known to have finished well.
+"""The three engine reports that give a step's run an ending, and the word for each.
 
-`Done` is the walk's own word, for work that finished while it waited.
-`Completed` is an engine report, for work it handed off and something
-watching the far side later saw finish.
+Any of them accounts for a handoff, because a far side that refused the
+work has said how it turned out as surely as one that finished it. Only
+the first finishes it well, which is what the arrivals pass needs.
 """
 
-HANDED_OFF: Final = "HandedOff"
-ENDED: Final = "Ended"
-PARKED: Final = "Parked"
-"""The step outcome worth asking after, and the execution statuses it leaves.
+FOLDED: Final = {
+    DISPATCHED: ("procedure_id", "beamline", "steps"),
+    HANDED_OFF: ("index", "engine_reference"),
+    DONE: ("index",),
+    PARKED: (),
+    CLAIMED: (),
+    ENDED: (),
+    "ExecutionStepEngineCompleted": ("step_id",),
+    "ExecutionStepEngineAborted": ("step_id",),
+    "ExecutionStepEngineFailed": ("step_id",),
+}
+DISPATCHED_STEP_KEYS: Final = ("id", "procedure_step_id")
+LOGGED_EVENT_KEYS: Final = ("position", "stream_type", "stream_id", "event_type", "payload")
+LOG_PAGE_KEYS: Final = ("items", "next_cursor")
+"""Every key the fold reads: of each payload, of each dispatched step, of an event, of a page.
 
-A handed-off step stops the walk, and the walk parks the execution
-rather than ending it, so the work it waits on is found in a parked one.
-Ended ones are read too: a walk ended at its handoff before parking
-existed, and a conductor closes a parked one once the work did not
-complete. Narrowing the listing to those two statuses is what keeps this
-from reading every execution at the beamline.
-
-Reading parked ones is what lets them go on. The keeper reads a parked
-execution as ready from the ending reported here, and nothing else would
-report it, so a watcher reading only ended executions would leave every
-walk that parks waiting for good.
+Spelled here once because the keeper declares all of them and nothing in
+this project may import its declarations. A test in the development tree
+compares each against the keeper's own, which is the only thing that
+would notice a rename on either side: a poller folding a name the keeper
+no longer writes reads nothing, and says nothing.
 """
 
-UNWALKED: Final = (ENDED, PARKED)
-"""The statuses a pass reads, in the order it reads them.
+PLACING_WINDOW: Final = 50
+"""How far back the arrivals pass looks: the newest this many ended executions, and parked.
 
-Both are executions no walk is driving. One is over and the other is
-waiting on work a far side holds, which is exactly what a watcher asks
-after; one that a walk is driving has nothing for it until the walk stops.
+A bound on repeated work rather than on what is seen. Every finished move
+and process in the window is offered to custody again on every pass,
+which costs a custody read each and is answered as already recorded, and
+that repetition is what finds a move whose data was filed only after it
+finished. Without a bound the cost would grow with the facility's whole
+history. Fifty of each is the reach the listing this replaced had, kept
+because the arrivals pass is the one reader that depended on it.
 """
+
+
+@dataclass
+class _Followed:
+    """What the log has said about one execution, as far as a poller needs it."""
+
+    execution_id: UUID
+    procedure_id: str
+    steps: tuple[tuple[UUID, str], ...]
+    dispatched_at: int
+    handed_off: dict[UUID, str] = field(default_factory=dict[UUID, str])
+    done: set[UUID] = field(default_factory=set[UUID])
+    endings: dict[UUID, str] = field(default_factory=dict[UUID, str])
+    parked: bool = False
+    ended: bool = False
+
+    def step_at(self, index: Any) -> UUID:
+        """The id of the step a handoff or a step done names by its index."""
+        return self.steps[int(index)][0]
 
 
 class HttpTracking:
-    """Asks the record which steps were handed off and never accounted for.
+    """Follows the keeper's log for what it is owed an account of, from the first event.
 
-    A listing and then a read per row, because only the single-execution
-    read returns steps. That is more requests than a query built for
-    this would need, and at the rate a beamline ends executions it is a
-    handful a minute against a service on the same network. A route of
-    its own is worth adding the day that stops being true, and not
-    before: the thing that would make it necessary is volume this
-    facility does not have.
+    It reads the log in the order the keeper committed it and keeps what a
+    poller needs as it goes: which executions were dispatched, at which
+    beamline, with which steps; which of those steps were handed off or
+    done; which runs a far side has given an ending; and which executions
+    are parked or over. A pass reads only what was committed since the last,
+    so one that finds nothing costs one request.
+
+    Nothing is kept on disk. A start reads the log from the beginning, which
+    is a single request at the size the deployed log has, and folds it to
+    the state a long-running poller holds. Replaying the log is how this
+    system knows anything, so a restart costs a replay and loses nothing.
+
+    ## What it answers that the listing it replaced could not
+
+    Every handoff the log holds that has no ending yet, however old. The
+    listing read the newest fifty ended and fifty parked executions and each
+    of them in full on every pass, so handed-off work older than that was
+    invisible to it. An ending is matched to its handoff whichever arrives
+    first, because a scan can end in the moment between the walk handing it
+    off and parking.
+
+    ## What it still reads besides the log
+
+    A finished step's operation and parameters live on its procedure's step
+    rather than on the execution, so each procedure is read once and kept,
+    as is each operation's name: neither changes once defined.
     """
 
     def __init__(
@@ -259,72 +327,136 @@ class HttpTracking:
         base_url: str,
         token: str,
         beamline: str | None = None,
-        page: int = 50,
+        page: int = LOG_PAGE,
     ) -> None:
         self._http = http
         self._base_url = base_url
         self._token = token
         self._beamline = beamline
         self._page = page
+        self._cursor: str | None = None
+        self._followed: dict[UUID, _Followed] = {}
         self._runs: dict[str, dict[str, Mapping[str, Any]]] = {}
         self._operations: dict[str, str] = {}
 
+    def catch_up(self) -> int:
+        """Read the log onward from where this left off to its end, and say how many events.
+
+        The first call reads from the beginning. The entrypoint makes that
+        call before the first pass, so a keeper that refuses this principal
+        its log stops the process as it starts rather than failing every
+        pass after.
+        """
+        read = 0
+        while True:
+            params = {"limit": str(self._page)}
+            if self._cursor is not None:
+                params["after"] = self._cursor
+            page = self._read(LOG, params)
+            items: list[Mapping[str, Any]] = page["items"]
+            for event in items:
+                self._fold(event)
+            read += len(items)
+            if page["next_cursor"]:
+                self._cursor = str(page["next_cursor"])
+            if len(items) < self._page:
+                return read
+
     def handovers(self) -> list[Handover]:
-        waiting: list[Handover] = []
-        for row in self._rows():
-            execution = self._read(f"/executions/{row['execution_id']}", None)
-            waiting.extend(_waiting_in(execution))
-        return waiting
+        """Every handed-off step whose run no engine report has given an ending."""
+        self.catch_up()
+        return [
+            Handover(reference=reference, execution_id=followed.execution_id, step_id=step_id)
+            for followed in self._followed.values()
+            for step_id, reference in followed.handed_off.items()
+            if reference and step_id not in followed.endings
+        ]
 
     def finished(self) -> Finished:
-        """Every move and process the record says finished, among the executions it reads.
+        """Every move and process that finished well in the newest ended and parked executions.
 
-        The listing and the reads `handovers` makes, made again, so what
-        custody is owed costs a second pass over the same rows rather than
-        a route of its own, and one pass rather than one per operation. A
-        step's parameters are on its procedure's step rather than on the
-        execution's, and a procedure never changes once defined, so each
-        is read once and kept, as is each operation's name.
+        Finished well by either account: done while the walk waited, or
+        handed off and later completed. `PLACING_WINDOW` says why only the
+        newest.
         """
+        self.catch_up()
         moves: list[Move] = []
         outputs: list[Output] = []
-        for row in self._rows():
-            execution = self._read(f"/executions/{row['execution_id']}", None)
-            found_moves, found_outputs = self._finished_in(execution)
+        for followed in self._recent():
+            found_moves, found_outputs = self._finished_in(followed)
             moves.extend(found_moves)
             outputs.extend(found_outputs)
         return Finished(moves=tuple(moves), outputs=tuple(outputs))
 
-    def _rows(self) -> list[Mapping[str, Any]]:
-        """One page of each status a pass reads, ended first, as listing rows.
+    def _recent(self) -> list[_Followed]:
+        """The newest ended executions, then the newest parked ones, each as far as the window.
 
-        A listing per status rather than one listing narrowed by none,
-        because the keeper's filter takes one status and the alternative
-        is every execution at the beamline, running ones included.
+        Parked means parked and not claimed back since, which a ready
+        execution is too: no walk is driving either, and a finished step in
+        one has arrived whether or not the walk has gone on.
         """
-        rows: list[Mapping[str, Any]] = []
-        for status in UNWALKED:
-            params = {"status": status, "limit": str(self._page)}
-            if self._beamline is not None:
-                params["beamline"] = self._beamline
-            rows.extend(self._read("/executions", params)["items"])
-        return rows
+        newest_first = sorted(
+            self._followed.values(), key=lambda followed: followed.dispatched_at, reverse=True
+        )
+        ended = [followed for followed in newest_first if followed.ended]
+        parked = [followed for followed in newest_first if followed.parked and not followed.ended]
+        return ended[:PLACING_WINDOW] + parked[:PLACING_WINDOW]
 
-    def _finished_in(self, execution: Mapping[str, Any]) -> tuple[list[Move], list[Output]]:
-        finished = [step for step in execution["steps"] if _finished(step)]
+    def _fold(self, event: Mapping[str, Any]) -> None:
+        """Keep what one event says about an execution followed here, and nothing else."""
+        if event["stream_type"] != EXECUTION:
+            return
+        kind = event["event_type"]
+        payload: Mapping[str, Any] = event["payload"]
+        execution_id = UUID(str(event["stream_id"]))
+        if kind == DISPATCHED:
+            if self._beamline is None or payload["beamline"] == self._beamline:
+                self._followed[execution_id] = _Followed(
+                    execution_id=execution_id,
+                    procedure_id=str(payload["procedure_id"]),
+                    steps=tuple(
+                        (UUID(str(step["id"])), str(step["procedure_step_id"]))
+                        for step in payload["steps"]
+                    ),
+                    dispatched_at=int(event["position"]),
+                )
+            return
+        followed = self._followed.get(execution_id)
+        if followed is None:
+            return
+        if kind == HANDED_OFF:
+            followed.handed_off[followed.step_at(payload["index"])] = str(
+                payload["engine_reference"] or ""
+            )
+        elif kind == DONE:
+            followed.done.add(followed.step_at(payload["index"]))
+        elif kind in ENGINE_ENDINGS:
+            followed.endings[UUID(str(payload["step_id"]))] = ENGINE_ENDINGS[kind]
+        elif kind == PARKED:
+            followed.parked = True
+        elif kind == CLAIMED:
+            followed.parked = False
+        elif kind == ENDED:
+            followed.parked, followed.ended = False, True
+
+    def _finished_in(self, followed: _Followed) -> tuple[list[Move], list[Output]]:
+        finished = [
+            (step_id, procedure_step_id)
+            for step_id, procedure_step_id in followed.steps
+            if step_id in followed.done
+            or (step_id in followed.handed_off and followed.endings.get(step_id) == COMPLETED)
+        ]
         if not finished:
             return [], []
-        runs = self._runs_of(str(execution["procedure_id"]))
-        execution_id = UUID(str(execution["execution_id"]))
+        runs = self._runs_of(followed.procedure_id)
         moves: list[Move] = []
         outputs: list[Output] = []
-        for step in finished:
-            run = runs.get(str(step.get("procedure_step_id")))
+        for step_id, procedure_step_id in finished:
+            run = runs.get(procedure_step_id)
             if run is None:
                 continue
             operation = self._operation_named(str(run["operation_id"]))
             parameters: Mapping[str, Any] = run.get("parameters") or {}
-            step_id = UUID(str(step["step_id"]))
             if operation == MOVE:
                 path, origin, destination = (parameters.get(name) for name in (PATH, FROM, TO))
                 if (
@@ -332,11 +464,11 @@ class HttpTracking:
                     and isinstance(origin, str)
                     and isinstance(destination, str)
                 ):
-                    moves.append(Move(execution_id, step_id, path, origin, destination))
+                    moves.append(Move(followed.execution_id, step_id, path, origin, destination))
             elif operation == PROCESS:
                 place, path = parameters.get(AT), parameters.get(OUTPUT)
                 if isinstance(place, str) and isinstance(path, str):
-                    outputs.append(Output(execution_id, step_id, place, path))
+                    outputs.append(Output(followed.execution_id, step_id, place, path))
         return moves, outputs
 
     def _runs_of(self, procedure_id: str) -> dict[str, Mapping[str, Any]]:
@@ -374,12 +506,6 @@ def _read_json(
     if response.status_code != _OK:
         raise _refusal(response.status_code, response.text, method="GET", path=path)
     return response.json()
-
-
-def _finished(step: Mapping[str, Any]) -> bool:
-    """Whether a step's work is known to have finished well, by either account."""
-    outcome = step.get("outcome")
-    return outcome == DONE or (outcome == HANDED_OFF and step.get("engine_state") == COMPLETED)
 
 
 def arrival_key_for(step_id: UUID, dataset_id: UUID, held_at: str) -> str:
@@ -481,33 +607,6 @@ class HttpPlacing:
             value=held_at,
             occurred_at=None,
         )
-
-
-def _waiting_in(execution: Mapping[str, Any]) -> list[Handover]:
-    """Every step of one execution that is owed an account.
-
-    A step with no reference is skipped rather than reported. The
-    keeper refuses a handoff that names no work, so one here would mean
-    the record disagrees with itself, and inventing a reference to ask
-    about would be worse than leaving a row for a person to notice.
-    """
-    found: list[Handover] = []
-    for step in execution["steps"]:
-        if step.get("outcome") != HANDED_OFF:
-            continue
-        if step.get("engine_state") in ACCOUNTED_FOR:
-            continue
-        reference = step.get("engine_reference")
-        if not reference:
-            continue
-        found.append(
-            Handover(
-                reference=str(reference),
-                execution_id=UUID(str(execution["execution_id"])),
-                step_id=UUID(str(step["step_id"])),
-            )
-        )
-    return found
 
 
 class HttpReporting:
@@ -751,13 +850,22 @@ def _instant(moment: datetime | None) -> str | None:
 
 
 __all__ = [
-    "ACCOUNTED_FOR",
+    "CLAIMED",
     "COMPLETED",
+    "DISPATCHED",
+    "DISPATCHED_STEP_KEYS",
     "DONE",
     "ENDED",
+    "ENGINE_ENDINGS",
+    "EXECUTION",
+    "FOLDED",
     "HANDED_OFF",
+    "LOG",
+    "LOGGED_EVENT_KEYS",
+    "LOG_PAGE",
+    "LOG_PAGE_KEYS",
     "PARKED",
-    "UNWALKED",
+    "PLACING_WINDOW",
     "HttpCataloguing",
     "HttpClient",
     "HttpFiling",

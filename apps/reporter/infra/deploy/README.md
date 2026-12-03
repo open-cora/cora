@@ -93,6 +93,12 @@ address list fails the install rather than the experiment.
 stored transfer credential before starting anything, and whoever owns the
 store runs the login for the account.
 
+**The event log, granted**, for any poller. It follows the keeper's own log
+for the work it is owed an account of, so the keeper's policy has to grant
+the beamline's principal `ReadEventLog`. A poller refused it stops as it
+starts and says which grant to add, so the install fails on it rather than
+running a poller that accounts for nothing.
+
 ## The virtualenv, and why the package looks empty without it
 
 `reporter` declares no core dependencies on purpose: which engine a

@@ -123,7 +123,12 @@ def test_the_two_grants_differ_by_the_administrators_streams() -> None:
 
 
 def test_the_deployed_policy_grants_both_log_reads() -> None:
-    """The viewer holds the general read and the administrator holds both."""
+    """The general read to the viewer and every beamline, the full one to the administrator alone.
+
+    A beamline's reporter follows the log for the work it is owed an account
+    of, so it holds the general read. It never holds the full one, which
+    would show it the rulebook.
+    """
     matrix = _policy_matrix()
     granted = {(subject, command) for subject, command, _ in matrix.grants()}
     assert (matrix.VIEWER, "ReadEventLog") in granted
@@ -131,5 +136,5 @@ def test_the_deployed_policy_grants_both_log_reads() -> None:
     assert (matrix.ADMIN, "ReadFullEventLog") in granted
     assert (matrix.VIEWER, "ReadFullEventLog") not in granted
     for beamline in matrix.BEAMLINES:
-        assert (beamline, "ReadEventLog") not in granted
+        assert (beamline, "ReadEventLog") in granted
         assert (beamline, "ReadFullEventLog") not in granted

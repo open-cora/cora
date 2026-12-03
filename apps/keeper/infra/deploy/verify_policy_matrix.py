@@ -126,6 +126,7 @@ CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
             "ReportStepRun",
             "ListDevices",
             "RegisterDevice",
+            "ReadEventLog",
         )
     ]
     + [

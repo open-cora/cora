@@ -38,7 +38,7 @@ from reporter.config import ReporterConfig, from_mapping
 from reporter.intents import Ignored, ReportStepRun
 from reporter.outcomes import Held, Outcome, Relayed, Skipped, Unchanged
 from reporter.relay import Relay
-from reporter.seams import Delivery
+from reporter.seams import Delivery, RefusedError, UnavailableError
 from reporter.session import Session
 from reporter.watcher import DEFAULT_PAUSE_SECONDS
 from tests._fakes import Answer, Recorder, Routed
@@ -189,6 +189,21 @@ def _no_signals(stopping: list[bool]) -> None:
     _ = stopping
 
 
+def _a_log(read: int = 0, *, raising: Exception | None = None) -> type:
+    """Stands in for following the keeper's log, answering the startup read or refusing it."""
+
+    class _Log:
+        def __init__(self, *arguments: Any, **settings: Any) -> None:
+            _ = arguments, settings
+
+        def catch_up(self) -> int:
+            if raising is not None:
+                raise raising
+            return read
+
+    return _Log
+
+
 def test_polling_hands_the_loop_what_it_was_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each named far side built once, in order, a pause by default, custody
     only when asked, and the loop given the flag a signal sets."""
@@ -208,6 +223,7 @@ def test_polling_hands_the_loop_what_it_was_asked_for(monkeypatch: pytest.Monkey
         return 0
 
     monkeypatch.setattr(main_module, "far_side", _far_side)
+    monkeypatch.setattr(main_module, "HttpTracking", _a_log())
     monkeypatch.setattr(main_module.watcher, "serve", _serve)
     monkeypatch.setattr(main_module.watcher, "stop_on_termination", _no_signals)
     arguments = main_module._parse(  # pyright: ignore[reportPrivateUsage]
@@ -249,6 +265,7 @@ def test_polling_records_arrivals_only_when_asked(monkeypatch: pytest.MonkeyPatc
         return object()
 
     monkeypatch.setattr(main_module, "far_side", _far_side)
+    monkeypatch.setattr(main_module, "HttpTracking", _a_log())
     monkeypatch.setattr(main_module.watcher, "serve", _serve)
     monkeypatch.setattr(main_module.watcher, "stop_on_termination", _no_signals)
     arguments = main_module._parse(  # pyright: ignore[reportPrivateUsage]
@@ -258,6 +275,64 @@ def test_polling_records_arrivals_only_when_asked(monkeypatch: pytest.MonkeyPatc
     poll(arguments, a_config())
 
     assert handed["placing"] is not None
+
+
+def _poll_with_log(monkeypatch: pytest.MonkeyPatch, log: type, served: list[bool]) -> int:
+    def _serve(*positional: Any, **named: Any) -> int:
+        _ = positional, named
+        served.append(True)
+        return 0
+
+    def _far_side(named: str) -> object:
+        _ = named
+        return object()
+
+    monkeypatch.setattr(main_module, "far_side", _far_side)
+    monkeypatch.setattr(main_module, "HttpTracking", log)
+    monkeypatch.setattr(main_module.watcher, "serve", _serve)
+    monkeypatch.setattr(main_module.watcher, "stop_on_termination", _no_signals)
+    arguments = main_module._parse(  # pyright: ignore[reportPrivateUsage]
+        ["--config", "reporter.toml", "--watch", "tomoscan"]
+    )
+    return poll(arguments, a_config())
+
+
+def test_a_poller_refused_the_keepers_log_stops_at_startup_naming_the_grant(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refusal stays a refusal, so a loop whose every pass fails would only hide it."""
+    served: list[bool] = []
+    refused = RefusedError("GET /events: 403 not granted")
+
+    status = _poll_with_log(monkeypatch, _a_log(raising=refused), served)
+
+    assert status == 2
+    assert served == []
+    assert "ReadEventLog" in capsys.readouterr().err
+
+
+def test_a_poller_whose_keeper_does_not_answer_at_startup_starts_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unreachable keeper is not configuration: the first pass reads the log instead."""
+    served: list[bool] = []
+    unreachable = UnavailableError("GET /events: connection refused")
+
+    status = _poll_with_log(monkeypatch, _a_log(raising=unreachable), served)
+
+    assert status == 0
+    assert served == [True]
+    assert "could not be read yet" in capsys.readouterr().err
+
+
+def test_a_poller_says_how_much_of_the_log_it_read_before_its_first_pass(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served: list[bool] = []
+
+    _poll_with_log(monkeypatch, _a_log(283), served)
+
+    assert "read 283 events from the keeper's log" in capsys.readouterr().out
 
 
 ENDED_SCAN = (

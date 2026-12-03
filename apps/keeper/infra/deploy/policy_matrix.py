@@ -145,16 +145,22 @@ READS: tuple[str, ...] = (
 ADMIN_ONLY_READS: tuple[str, ...] = ("GetActor", "GetPolicy")
 
 LOG_READS: tuple[str, ...] = ("ReadEventLog",)
-"""The log read every principal that watches the facility holds.
+"""The log read held by whoever follows the facility as it changes.
 
-Not in `READS`, because `READS` is granted to every subject and a
-conductor has no use for transitions: it asks what is dispatched to it and
-the answer is current state. Granting it anyway would make a viewer's
-reach every beamline account's reach for nothing gained.
+The viewer, the administrator and every beamline account. A beamline
+holds it for its reporter's poller, which follows the log for the work it
+is owed an account of rather than re-listing executions and reading each
+one on every pass. A beamline's conductor shares that subject and has no
+use for it: it asks what is dispatched to it, and the answer is current
+state.
+
+Not in `READS`, because `READS` is granted to every subject, and the
+thinker and the turner follow nothing.
 
 It widens nobody's extent. Every stream it returns is already readable
-through the per-context reads in `READS`, so what changes is the shape of
-the answer and the thread through it, not what a holder may learn.
+through the per-context reads in `READS`, which every beamline holds for
+every beamline, so what changes is the shape of the answer and the thread
+through it, not what a holder may learn.
 """
 
 ADMIN_ONLY_LOG_READS: tuple[str, ...] = ("ReadFullEventLog",)
@@ -285,8 +291,8 @@ def grants() -> Iterator[tuple[str, str, str | None]]:
             yield subject, command, None
 
     for command in LOG_READS:
-        yield VIEWER, command, None
-        yield ADMIN, command, None
+        for subject in (*BEAMLINES, VIEWER, ADMIN):
+            yield subject, command, None
 
     for beamline in BEAMLINES:
         for command in BEAMLINE_WRITES:

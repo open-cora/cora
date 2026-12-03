@@ -65,12 +65,18 @@ has every context's reads already, and those answer with current state.
 Two grants decide what comes back. `ReadEventLog` returns every stream
 behind a read that all principals hold, and `ReadFullEventLog` adds the
 Actor and Policy streams, which are the administrator's for the same
-reason `GetActor` and `GetPolicy` are. Nothing is granted by default.
+reason `GetActor` and `GetPolicy` are. Nothing is granted by default. The
+deployed policy grants the first to the viewer and to every beamline, whose
+reporter follows the log for the work it is owed an account of, and both to
+the administrator.
 
 **The log cannot be narrowed to one beamline.** Three events name a
 beamline and each opens a stream; nothing that follows one names it. So a
 reader of the log reads the facility, and whether that is acceptable is a
-question to answer before granting it rather than after.
+question to answer before granting it rather than after. For the beamline
+accounts it was answered by what they already hold: the per-context reads
+show every beamline to every beamline, so the log adds a thread through the
+facility and no reach into it.
 
 `/health` checks nothing and is meant to. Every dependency it could check is one
 a restart cannot fix, so a health probe that checked the database would restart
