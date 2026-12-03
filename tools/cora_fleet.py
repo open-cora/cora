@@ -882,6 +882,8 @@ def _seams(
         if report is not None:
             for engine in report.engines:
                 where = engine.prefix or engine.profile or "unnamed"
+                if engine.station:
+                    where += f" (station {', '.join(engine.station)})"
                 seams.append([", ".join(engine.routines) or "no routine", where])
             if report.writable:
                 seams.append(["May write", ", ".join(report.writable)])

@@ -88,6 +88,8 @@ def _answer(
     uptime: int | None = 3600,
     simulated: str = "",
     pinned: dict[str, dict[str, Any]] | None = None,
+    prefix: str = "corasim19bm:TomoScan:",
+    station: tuple[str, ...] = (),
 ) -> Any:
     report = FLEET.HostReport(
         beamline="19-bm",
@@ -95,7 +97,7 @@ def _answer(
         revisions={"conductor": revision, "reporter": revision},
         unreachable=unreachable,
         units=units,
-        engines=[PROBE.Engine(profile="", prefix="corasim19bm:TomoScan:", routines=routines)],
+        engines=[PROBE.Engine(profile="", prefix=prefix, routines=routines, station=station)],
         keeper=keeper if keeper is not None else _reach(),
         errors=errors,
         uptime=uptime,
@@ -688,6 +690,22 @@ def test_an_engine_pointed_at_its_simulator_reads_simulated_and_otherwise_statio
 
     assert _card(_fold({"19-bm": on_simulator}))["engine"]["kind"] == "simulated"
     assert _card(_fold({"19-bm": on_station}))["engine"]["kind"] == "station"
+
+
+def test_a_run_table_naming_a_station_shows_the_list_beside_its_prefix() -> None:
+    """Where a scan step may claim is the station, and a prefix alone no longer says what it is."""
+    named = _answer(
+        [_conductor(), _reporter()],
+        routines=("collect",),
+        prefix="19bm:TomoScan:",
+        station=("19bm:", "19bmSoft:", "19bmHXP:"),
+    )
+    plain = _answer([_conductor(), _reporter()])
+
+    named_seams = _part(_card(_fold({"19-bm": named})), "cora-conductor")["seams"]
+    plain_seams = _part(_card(_fold({"19-bm": plain})), "cora-conductor")["seams"]
+    assert ["collect", "19bm:TomoScan: (station 19bm:, 19bmSoft:, 19bmHXP:)"] in named_seams
+    assert ["tomography_scan", "corasim19bm:TomoScan:"] in plain_seams
 
 
 def test_the_keeper_link_reads_refused_from_a_conductor_host_the_keeper_refuses() -> None:
