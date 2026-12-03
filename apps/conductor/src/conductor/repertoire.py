@@ -89,11 +89,15 @@ class Stationed(Protocol):
     nothing stops the step. It takes a claim on a namespace nobody is
     serving and drives the one the engine was pointed at, and reports
     success.
+
+    The answer is several namespaces rather than one, because a station
+    is rarely served under a single name. The server an engine talks to
+    has one, and the motors it turns may sit under two others.
     """
 
     @property
-    def station(self) -> str:
-        """The namespace a claim driven by this engine would share with it."""
+    def station(self) -> tuple[str, ...]:
+        """Every namespace a claim driven by this engine may name."""
         ...
 
 
@@ -107,7 +111,7 @@ class Stationing(Protocol):
     the one it can ask.
     """
 
-    def station_for(self, routine: str) -> str | None:
+    def station_for(self, routine: str) -> tuple[str, ...] | None:
         """Where that routine would be driven, or None when there is no such place."""
         ...
 
@@ -140,7 +144,7 @@ class Repertoire:
         """Every routine this conductor can be asked for."""
         return frozenset(self.engines)
 
-    def station_for(self, routine: str) -> str | None:
+    def station_for(self, routine: str) -> tuple[str, ...] | None:
         """Where that routine would be driven, if the engine behind it has a place.
 
         None covers both an unknown routine and an engine with nowhere

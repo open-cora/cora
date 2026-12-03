@@ -300,10 +300,10 @@ def _attempt(
             step=described,
             routine=step.routine,
             cause=(
-                f"this step claims {list(stray)}, and the engine for "
-                f"{step.routine!r} drives {drives!r}. A claim is a ledger lock "
-                "rather than a fence, so running it would lock a namespace "
-                "nobody is serving and drive a different one"
+                f"this step claims {list(stray)}, outside the station the engine for "
+                f"{step.routine!r} drives, {list(drives or ())}. A claim is a ledger lock "
+                "rather than a fence, so running it would lock names outside the station "
+                "and drive the station"
             ),
         )
 
@@ -328,7 +328,7 @@ def _attempt(
 
 
 def _claimed_off_station(step: Step, running: Running) -> tuple[str, ...]:
-    """Scopes this step claims that the engine's own station does not cover.
+    """Scopes this step claims that no namespace of the engine's station covers.
 
     Empty whenever there is nothing to compare, which is the ordinary
     case twice over: a step that drives no device claims nothing, and an
@@ -342,6 +342,13 @@ def _claimed_off_station(step: Step, running: Running) -> tuple[str, ...]:
     refused it. It took a lock on a namespace nobody was serving,
     scanned the station, and reported success, and the only thing that
     ever said so was a checker somebody had to run by hand.
+
+    A station is several namespaces and a scope has to sit inside one of
+    them. With only the one read off the prefix, every honest claim on a
+    motor served under another name is declined as if it were that
+    drift. A deployment names the rest beside its server's own, and the
+    configuration refuses a list that leaves the server's out, so a
+    repointed prefix still cannot leave its station behind.
     """
     if not isinstance(running, Stationing):
         return ()
@@ -351,5 +358,5 @@ def _claimed_off_station(step: Step, running: Running) -> tuple[str, ...]:
     return tuple(
         str(scope)
         for scope in sorted(step.claim.scopes, key=str)
-        if not str(scope).startswith(station)
+        if not any(str(scope).startswith(namespace) for namespace in station)
     )

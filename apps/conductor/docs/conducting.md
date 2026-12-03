@@ -199,6 +199,19 @@ keys at all, so two holds derived from them look unrelated while naming the
 same hardware. [Architecture](architecture.md) carries the measurement that
 settled this, and why sending a value and waiting on it is not enough.
 
+**A step that claims one place is not run at another.** A hold is a lock in
+the conductor's own ledger and not a fence on the hardware, so a step whose
+claim names devices its engine does not drive would hold what nobody is using
+and drive something else. That happened once: a deployment was moved from a
+simulator to the real station, its procedure went on claiming the simulator,
+and a scan ran on the station while the record said it held the simulator. So
+before a step takes its hold, everything it claims is compared with the station
+its engine drives, and a step reaching outside it is **declined**, with nothing
+held and nothing driven. A station is several names rather than one, because
+the motors a scan turns are seldom served under the name of the server that
+turns them. The deployment writes them all down, its server's own among them,
+so that moving the server to another place cannot leave the list behind.
+
 ## What it refuses to promise
 
 **That a step worked.** Done means the call returned without raising. A scan

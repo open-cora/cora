@@ -46,7 +46,7 @@
 # The conductor does. It declines a step whose claim falls outside the
 # station its engine drives, before the claim is taken, so from the repoint
 # on every dispatch of that row was declined, and beamlines/verify_hosts.py,
-# which reports a row whose claim the engine's prefix does not cover, said
+# which reports a row whose claim the engine's station does not cover, said
 # so whenever it ran. A routine that can only be refused is not one to go
 # on offering, so it was dropped here and retired in the keeper, which
 # keeps it readable and dispatches it to nothing.
@@ -86,16 +86,25 @@
 # The detector is absent for the reason it is absent everywhere here: it is
 # named as a prefix, which is a namespace rather than a record.
 #
-# ## Why confirming it would not make it run
+# ## Why confirming it alone would not make it run
 #
-# The conductor compares a claim with the station its engine drives, and
-# it takes that station from the first segment of the engine's prefix:
-# `19bm:` for `19bm:TomoScan:`. The rotation stage is `19bmSoft:aero:m1`,
-# outside it, and so is every device this beamline's register holds, all
-# under `19bmSoft:` or `19bmHXP:`. So this row, confirmed as written,
-# would be declined exactly as the simulator row was. A scan here waits on
-# that comparison covering the namespaces this beamline's devices use,
-# which is the conductor's to change and not this file's.
+# The conductor compares a claim with the station its engine drives. A
+# run table may name that station's namespaces, and one that names none
+# gets the first segment of its prefix: `19bm:` for `19bm:TomoScan:`. The
+# rotation stage is `19bmSoft:aero:m1`, outside that segment, and so is
+# every device this beamline's register holds, all under `19bmSoft:` or
+# `19bmHXP:`. So this row, confirmed as written, would be declined exactly
+# as the simulator row was by a conductor whose run table names no
+# station.
+#
+# What it waits on is the host rather than this file: a conductor that
+# reads a station list, with a run table naming `19bm:`, `19bmSoft:` and
+# `19bmHXP:`. The list has to hold the server's own namespace or the
+# conductor refuses to start, which is what stops a repoint from leaving
+# it behind, and it must not name the simulator's, which would let a row
+# claiming the simulator run on the station again. beamlines/verify_hosts.py
+# reads the list off the host and measures this row against it, so whether
+# the two agree can be seen before anybody confirms anything.
 
 beamline = "19-bm"
 
@@ -134,9 +143,9 @@ confirmed = false
 #
 # That is no longer the reason. A bridge IOC runs on the beamline's own
 # machine and serves the two records at 19bm:TomoScan:, so both answer
-# and the adapter gets past them. What the scan waits on now is the
-# station comparison above, and then a confirmation, rather than a missing
-# record.
+# and the adapter gets past them. What the scan waits on now is its
+# conductor naming the station described above, and then a confirmation,
+# rather than a missing record.
 #
 # A set still needs none of that. It writes one record and reads it back,
 # which is why it is the smaller thing to dispatch first.

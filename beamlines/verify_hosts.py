@@ -53,31 +53,38 @@ step's record has to sit inside that conductor's `control.writable` or
 the step is refused, because `EpicsControl` is handed that fence and
 checks every write against it.
 
-**The engine's prefix against what a confirmed procedure claims.** This
+**The engine's station against what a confirmed procedure claims.** This
 one is the opposite shape and it took a near miss to write down.
 `control.writable` reaches exactly one place in the conductor, which is
-`EpicsControl`, and that serves the set routine. **Nothing compares a run
-step's scopes to anything at all.** A claim is a ledger lock that stops
-two walks in one process sharing a device; it is not a fence on the
-engine, and the engine drives whatever `run.prefix` points it at.
+`EpicsControl`, and that serves the set routine. A claim is a ledger
+lock that stops two walks in one process sharing a device; it is not a
+fence on the engine, and the engine drives whatever `run.prefix` points
+it at.
 
 So a run step whose scopes name one namespace while the engine is
-pointed at another does not fail. It takes a claim that protects
-nothing, runs on the prefix, and reports success. That is how a row
-reading as a simulation comes to drive a station: the deployment is
-repointed, the procedure is not, and the procedure stays dispatchable
-until somebody retires it.
+pointed at another takes a claim that protects nothing. That is how a
+row reading as a simulation came to drive a station: the deployment was
+repointed, the procedure was not, and the procedure stayed dispatchable
+until somebody retired it.
 
-This file has now had that consequence wrong in both directions. It
-said "that step is refused" before anything refused it, which told a
-reader the system was stopping the thing it was running. Then the
-conductor gained a station fence and began declining it, and this went
-on saying it was not refused.
+The conductor now compares the two itself, before the claim is taken,
+against the station of the engine that runs the step: the run table's
+`station` list when it names one, which has to hold the prefix, and
+otherwise the prefix up to its first separator. This reads the same
+rule out of the files on the host, so a disagreement is seen without a
+dispatch to see it.
 
-So what is reported is the disagreement, and both of the things it can
-cost, and the fix they share. A message that states one consequence is
-a message that goes stale the next time the other side changes, and
-the other side is a different repository that ships on its own.
+This file has had that consequence wrong in both directions. It said
+"that step is refused" before anything refused it, which told a reader
+the system was stopping the thing it was running. Then the conductor
+gained a station fence and began declining it, and this went on saying
+it was not refused.
+
+So what is reported is the disagreement, both of the things it can
+cost, and how to tell which side to change. A message that states one
+consequence is a message that goes stale the next time the other side
+changes, and the other side is a different repository that ships on its
+own.
 
 **The arming against what a reboot would restore.** A unit that is running
 and not enabled disappears at the next reboot of its host, and a unit
@@ -142,7 +149,8 @@ learn a machine is genuinely gone.
 _REVISION = re.compile(r"^revision ([a-f0-9]{7,40})", re.M)
 _WRITABLE = re.compile(r"^writable\s*=\s*(\[[^\]]*\])", re.M)
 _HEADER = re.compile(r"^\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?")
-_KEY = re.compile(r'^(profile|prefix|routines)\s*=\s*(\[[^\]]*\]|"[^"]*")')
+_KEY = re.compile(r'^(profile|prefix|routines|station)\s*=\s*(\[[^\]]*\]|"[^"]*")')
+_LISTS = ("routines", "station")
 
 ENVIRON_NAMES: tuple[str, ...] = (
     "EPICS_CA_ADDR_LIST",
@@ -188,6 +196,8 @@ class Engine:
     profile: str
     prefix: str
     routines: tuple[str, ...]
+    station: tuple[str, ...] = ()
+    """The namespaces the table names as its station, or empty where it names none."""
 
 
 @dataclass(frozen=True)
@@ -321,8 +331,8 @@ for app in conductor reporter; do
   sed -n 's/^revision //p' "$HOME/cora-$app/REVISION" 2>/dev/null
 done
 echo "== conductor.config"
-grep -E '^\\[|^routines|^writable|^beamline|^prefix|^profile|^token_file|^token |^base_url' \
-  "$C/conductor-SLUG.toml" 2>/dev/null
+grep -E -e '^\\[|^routines|^writable|^beamline|^prefix|^profile|^station' \
+  -e '^token_file|^token |^base_url' "$C/conductor-SLUG.toml" 2>/dev/null
 echo "== conductor.environ"
 pid=$(systemctl --user show -p MainPID --value cora-conductor.service 2>/dev/null)
 if [ -n "$pid" ] && [ "$pid" != 0 ] && [ -r "/proc/$pid/environ" ]; then
@@ -397,12 +407,13 @@ def engines(config: str) -> list[Engine]:
             current = {}
             tables.append(current)
         name, raw = key.groups()
-        current[name] = tuple(listed(raw)) if name == "routines" else raw.strip('"')
+        current[name] = tuple(listed(raw)) if name in _LISTS else raw.strip('"')
     return [
         Engine(
             profile=str(table.get("profile", "")),
             prefix=str(table.get("prefix", "")),
             routines=tuple(table.get("routines", ())),
+            station=tuple(table.get("station", ())),
         )
         for table in tables
     ]
@@ -554,18 +565,23 @@ def check(
             )
 
     report.problems.extend(arming(report.units))
+    for engine in report.engines:
+        report.problems.extend(prefix_outside_station(engine))
 
     writable = _WRITABLE.search(config)
     fence = listed(writable.group(1)) if writable else []
     report.writable = fence
-    prefix = next((engine.prefix for engine in report.engines if engine.prefix), "")
     register = load_procedures(tree / beamline / "procedures.toml")
     for procedure in register.procedures:
         if not procedure.confirmed:
             continue
         for step in procedure.steps:
             if isinstance(step, RunStep):
-                report.problems.extend(claimed_elsewhere(procedure.name, step, prefix))
+                runs_it = next(
+                    (engine for engine in report.engines if step.operation in engine.routines),
+                    None,
+                )
+                report.problems.extend(claimed_elsewhere(procedure.name, step, runs_it))
             elif not any(step.record.startswith(allowed) for allowed in fence):
                 report.problems.append(
                     f"{procedure.name!r} sets {step.record!r}, which control.writable "
@@ -574,8 +590,14 @@ def check(
     return report
 
 
-def claimed_elsewhere(name: str, step: RunStep, prefix: str) -> list[str]:
-    """Whether a run step's claim describes the hardware its engine drives.
+def claimed_elsewhere(name: str, step: RunStep, engine: Engine | None) -> list[str]:
+    """Whether a run step's claim sits inside the station of the engine that runs it.
+
+    The engine is the run table whose routines hold the step's operation,
+    which is the one the conductor would hand the step to, and its
+    station is read the way the conductor reads it. Comparing with any
+    other table, or reading the station any other way, would report steps
+    the conductor runs and pass steps it declines.
 
     What a mismatch costs depends on what the host is running, and this
     cannot tell from here without pinning a revision, so it names both.
@@ -589,44 +611,87 @@ def claimed_elsewhere(name: str, step: RunStep, prefix: str) -> list[str]:
     claim on a namespace nobody is serving, drives the prefix, and
     reports success, and the record reads as the thing it claimed.
 
-    Neither is an outcome to leave, and the fix is the same for both:
-    the register is wrong, not the deployment. This said the step was
-    refused before anything refused it, and then went on saying it was
-    not refused after something did, which is the hazard of a message
-    that states a consequence rather than the disagreement.
+    Neither is an outcome to leave, and which side to change turns on a
+    fact nothing here reads: whether the station serves the names
+    claimed. A row claiming a simulator while the engine drives the
+    station is a register to correct. A row claiming a motor the station
+    serves under a name its scan server does not share is a run table
+    whose station leaves that name out. So the message says how to tell
+    rather than picking one. This said the step was refused before
+    anything refused it, and then went on saying it was not refused
+    after something did, which is the hazard of a message that states a
+    consequence rather than the disagreement.
 
-    A step that drives no device is skipped rather than measured. Its
-    work happens at another facility, so there is no prefix for its
-    claim to agree with and it declares no scopes to compare.
+    Three kinds of step are skipped rather than measured. One that drives
+    no device works at another facility and declares no scopes. One that
+    no table here runs is never offered to this conductor. One run by an
+    engine a profile builds has no station the conductor compares it
+    with, so a disagreement reported here would be one nothing acts on.
     """
-    if step.drives_no_device:
+    if step.drives_no_device or engine is None or engine.profile:
         return []
-    if not prefix:
+    if not engine.prefix:
         return [
             f"{name!r} claims {list(step.scopes)} and the conductor names no "
             "run.prefix, so what its scan would drive cannot be read from here"
         ]
-    stray = [scope for scope in step.scopes if not scope.startswith(_station(prefix))]
+    station = _station(engine)
+    stray = [
+        scope
+        for scope in step.scopes
+        if not any(scope.startswith(namespace) for namespace in station)
+    ]
     if not stray:
         return []
     return [
         f"{name!r} is confirmed and claims {stray}, while this conductor drives "
-        f"{prefix!r}. A conductor with the station fence declines that step, so "
-        "the beamline cannot dispatch this procedure; one without it drives the "
-        "prefix anyway and reports success. Correct the register, not the host"
+        f"{engine.prefix!r} and compares claims with the station {list(station)}. "
+        "A conductor with the station fence declines that step, so the beamline "
+        "cannot dispatch this procedure; one without it drives the prefix anyway "
+        "and reports success. Correct the register if the station does not serve "
+        "those names, and add their namespace to the run table's station if it does"
     ]
 
 
-def _station(prefix: str) -> str:
-    """The part of an engine prefix a claim at the same station would share.
+def prefix_outside_station(engine: Engine) -> list[str]:
+    """A station list the conductor refuses to start on, because none of it holds the prefix.
 
-    `19bm:TomoScan:` is served by the station that serves `19bm:det:`, so
-    the comparison is against `19bm:` rather than against the whole
-    prefix. Taking the whole prefix would report every honest claim at
-    the beamline, because no procedure claims the scan server itself.
+    The list replaces the station the prefix gives, so it has to name the
+    namespace the server itself is under. That is what keeps a prefix
+    from being repointed without its list: the conductor stops at
+    startup instead of comparing claims with the place it no longer
+    drives. A host whose table breaks the rule is a conductor that is
+    not running, however its claims compare.
     """
-    head, separator, _ = prefix.partition(":")
-    return head + separator if separator else prefix
+    if not engine.station:
+        return []
+    if engine.prefix and any(engine.prefix.startswith(namespace) for namespace in engine.station):
+        return []
+    held = (
+        f"its prefix {engine.prefix!r}" if engine.prefix else "a prefix, and the table names none"
+    )
+    return [
+        f"the run table for {list(engine.routines)} names the station "
+        f"{list(engine.station)}, and none of it holds {held}. The conductor refuses "
+        "to start on that"
+    ]
+
+
+def _station(engine: Engine) -> tuple[str, ...]:
+    """The namespaces a claim run on this engine may name, read as the conductor reads them.
+
+    The run table's own list when it names one, which replaces the
+    prefix's reading rather than adding to it. Otherwise the part of the
+    prefix a claim at the same station would share: `19bm:TomoScan:` is
+    served by the station that serves `19bm:det:`, so the comparison is
+    against `19bm:` rather than against the whole prefix. Taking the whole
+    prefix would report every honest claim at the beamline, because no
+    procedure claims the scan server itself.
+    """
+    if engine.station:
+        return engine.station
+    head, separator, _ = engine.prefix.partition(":")
+    return (head + separator if separator else engine.prefix,)
 
 
 def main(argv: list[str] | None = None) -> int:

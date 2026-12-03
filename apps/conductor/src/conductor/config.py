@@ -91,7 +91,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final, cast
 
-from conductor.claims import InvalidScopeError, Scope
+from conductor.claims import NAMESPACE_SEPARATOR, InvalidScopeError, Scope
 
 DEFAULT_PAUSE_SECONDS: Final = 30.0
 """How long a turner waits between passes when nothing says otherwise.
@@ -161,6 +161,16 @@ class TomoscanServer:
     Written as a `places` table under the run table, a name to a folder.
     Here rather than in a profile's environment because, like the prefix,
     it is a deployment's fact about one server and every value is a string.
+    """
+    station: tuple[str, ...] = ()
+    """The namespaces a step run on this server may claim, or empty for the engine's own reading.
+
+    Written as a `station` list under the run table. Empty leaves the
+    station to the engine, which takes the prefix up to its first
+    separator. A list replaces that reading rather than adding to it,
+    because the station is a fact about where this server's devices are
+    served and the prefix's first segment was only ever a guess at it.
+    `_station` says why one entry has to hold the prefix.
     """
 
 
@@ -449,13 +459,21 @@ def _one_engine(table: Any, source: str) -> EngineChoice:
                 f"{source}: run.profile names a module and something in it, written "
                 f"module.path:name, got {profile!r}"
             )
+        if "station" in known:
+            raise ConfigError(
+                f"{source}: run.station is compared with a TomoScan server's prefix, and "
+                "this table names a profile. An engine a profile builds answers for its "
+                "own station or has none, so leave station out of this table"
+            )
         return EngineProfile(profile=profile, routines=_routines(known.get("routines"), source))
     if names_prefix:
+        prefix = _required_string(known, "prefix", source, table_name="run")
         return TomoscanServer(
-            prefix=_required_string(known, "prefix", source, table_name="run"),
+            prefix=prefix,
             routines=_routines(known.get("routines"), source),
             scan_timeout=_scan_timeout(known.get("scan_timeout"), source),
             places=_places(known.get("places"), source),
+            station=_station(known.get("station"), prefix, source),
         )
     raise ConfigError(
         f"{source}: run must name either profile, for an engine the deployment "
@@ -491,6 +509,53 @@ def _places(value: Any, source: str) -> Mapping[str, str]:
             )
         places[name] = folder
     return places
+
+
+def _station(value: Any, prefix: str, source: str) -> tuple[str, ...]:
+    """The namespaces a scan run table says its station serves, if it names any.
+
+    Each entry is a namespace, written with its trailing separator. A
+    station is where records are served rather than one record, and a bare
+    word would cover by spelling alone: `19bm` would hold `19bmSoft:` and
+    every other name that happens to begin the same way.
+
+    One entry has to hold the prefix, and that is what keeps the list
+    honest. The comparison it feeds exists because a procedure and a
+    deployment were written apart and drifted: the prefix was repointed
+    and nothing else was. A list free to leave the prefix out would be a
+    second setting to repoint, and the first repoint that forgot it would
+    let the same drift through, in either direction. One that must hold
+    the prefix cannot be left behind, because a conductor whose prefix
+    has moved out from under its list refuses to start.
+    """
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ConfigError(
+            f"{source}: run.station must be a list of namespaces, got {value!r}. Leave it "
+            "out for the station the prefix gives"
+        )
+    named: list[Any] = cast("list[Any]", value)
+    if not named or any(
+        not isinstance(entry, str)
+        or not entry.strip().endswith(NAMESPACE_SEPARATOR)
+        or not entry.strip().rstrip(NAMESPACE_SEPARATOR)
+        for entry in named
+    ):
+        raise ConfigError(
+            f"{source}: run.station must be a non-empty list of namespaces, each ending "
+            f"in {NAMESPACE_SEPARATOR!r}, got {named!r}. Leave it out for the station the "
+            "prefix gives"
+        )
+    station = tuple(cast("str", entry).strip() for entry in named)
+    if not any(prefix.startswith(namespace) for namespace in station):
+        raise ConfigError(
+            f"{source}: run.station names {list(station)}, and none of them holds "
+            f"run.prefix {prefix!r}. The list replaces the station the prefix gives, so "
+            "it has to name the namespace the server itself is under, or a repointed "
+            "prefix would leave it behind"
+        )
+    return station
 
 
 def _scan_timeout(value: Any, source: str) -> float | None:
