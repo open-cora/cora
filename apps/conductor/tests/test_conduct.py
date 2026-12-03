@@ -522,12 +522,12 @@ def test_handed_off_work_is_told_to_the_record_as_it_happens() -> None:
 class _AtAStation(RecordingRunning):
     """An engine that can say where it drives, as a real one does."""
 
-    def __init__(self, station: str, **kwargs: object) -> None:
+    def __init__(self, *station: str, **kwargs: object) -> None:
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self._station = station
 
     @property
-    def station(self) -> str:
+    def station(self) -> tuple[str, ...]:
         return self._station
 
 
@@ -558,6 +558,44 @@ def test_a_step_claiming_the_station_its_engine_drives_runs() -> None:
 
     assert walk.finished
     assert walk.tally() == {"Done": 3}
+
+
+def test_a_step_claiming_a_namespace_its_station_names_beside_the_servers_own_runs() -> None:
+    """The motors a scan turns are rarely served under the scan server's name.
+
+    At 19-BM the server is under `19bm:` and every motor under
+    `19bmSoft:` or `19bmHXP:`. A station read as its first namespace
+    alone declines every honest claim on one of them.
+    """
+    engine = _AtAStation("19bm:", "2bmb:")
+    walk = conduct(_procedure(), running=repertoire_of(RecordingControl(), engine))
+
+    assert walk.finished
+    assert walk.tally() == {"Done": 3}
+
+
+def test_a_step_claiming_outside_every_namespace_of_its_station_is_declined() -> None:
+    """A station of several names is still a fence, and the drift it exists for is still refused."""
+    engine = _AtAStation("19bm:", "19bmSoft:", "19bmHXP:")
+    walk = conduct(_procedure(), running=repertoire_of(RecordingControl(), engine))
+
+    declined = walk.outcomes[1]
+    assert isinstance(declined, Declined)
+    assert "['2bmb:cam1:', '2bmb:m1']" in declined.cause
+    assert "['19bm:', '19bmSoft:', '19bmHXP:']" in declined.cause
+    assert engine.asked == [], "nothing reached the engine"
+
+
+def test_a_step_claiming_partly_outside_its_station_is_declined_naming_only_the_stray_scope() -> (
+    None
+):
+    """One scope outside is enough, and the cause points at it rather than at the whole claim."""
+    engine = _AtAStation("2bmb:cam1:", "19bmSoft:")
+    walk = conduct(_procedure(), running=repertoire_of(RecordingControl(), engine))
+
+    declined = walk.outcomes[1]
+    assert isinstance(declined, Declined)
+    assert "claims ['2bmb:m1']" in declined.cause
 
 
 def test_an_engine_that_names_no_station_is_not_measured_against_one() -> None:

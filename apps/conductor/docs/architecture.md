@@ -94,7 +94,10 @@ are installed, and a procedure may reach all three in one walk.
          |
          |      stopped already?   Skipped(step=...)
          |
-         |      otherwise          Ledger.acquire, held for the block
+         |      otherwise          Repertoire.station_for(routine)
+         |                             a scope outside every namespace
+         |                             of it: Declined, nothing held
+         |                         Ledger.acquire, held for the block
          |                             holder is f"{procedure.name}[{index}]"
          |                         Running.run(routine, params, cites)
          |                             Repertoire picks by routine name
@@ -220,6 +223,28 @@ with a prefix, and pointing a deployment at a station's real acquisition
 server is a deliberate edit of one setting. A wrapper existed only because
 writing a record went through a seam of its own that had no settings to put
 it in, and with one seam there is nothing left to wrap.
+
+### A claim is compared with the station before it is held
+
+The prefix being one edit is also what let a deployment drift from its
+procedures. A conductor was repointed from its simulator to the station, and
+the confirmed procedure went on claiming the simulator. The step ran: it held
+a namespace nobody served, scanned the station, and reported success. A claim
+is a ledger lock, so nothing in the hold could have seen it.
+
+So `conduct` asks `Repertoire.station_for` where the step's routine would be
+driven and declines a step any of whose scopes falls outside it, before the
+ledger is touched. `Stationed` is the engine's answer and is optional: a
+transfer engine has no station, its steps declare that they drive no device,
+and there is nothing to compare.
+
+The answer is several namespaces, and it was one. Read off the prefix,
+`19bm:TomoScan:` gives `19bm:`, and every motor at that beamline is served
+under `19bmSoft:` or `19bmHXP:`, so every honest hardware claim there was
+declined as if it were the drift. A run table now names the station whole,
+and the configuration refuses a list none of which holds the prefix: a list
+free to leave the prefix out would be a second setting to repoint, and
+forgetting it would let the drift through again, in either direction.
 
 ## What is deliberately not an object
 

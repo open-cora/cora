@@ -250,6 +250,28 @@ def test_configured_places_reach_the_engine_that_writes_the_file() -> None:
     assert engine.places == {"19-bm": "/data/cora/"}
 
 
+def test_a_configured_station_reaches_the_walk_that_compares_claims_with_it() -> None:
+    """Parsed and then dropped would leave the engine reading its station off the prefix.
+
+    Every claim on a motor under another name would then be declined
+    while the file said it was allowed, which is the outcome the list
+    exists to end.
+    """
+    config = from_mapping(
+        {
+            "beamline": "19-bm",
+            "keeper": {"base_url": "https://a.example", "token": "t"},
+            "run": {
+                "prefix": "19bm:TomoScan:",
+                "routines": ["collect"],
+                "station": ["19bm:", "19bmSoft:", "19bmHXP:"],
+            },
+        }
+    )
+
+    assert repertoire_for(config).station_for("collect") == ("19bm:", "19bmSoft:", "19bmHXP:")
+
+
 def test_a_run_table_with_no_scan_timeout_leaves_the_engine_its_default() -> None:
     config = from_mapping(
         {

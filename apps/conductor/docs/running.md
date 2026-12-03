@@ -82,6 +82,36 @@ has the old path put back and the step refused, so a scan never starts
 without somewhere to write. A server with no `places` refuses every step
 that names one.
 
+**What a scan step may claim** is bounded by the station its server
+belongs to. Before a step takes its claim, every name it claims is compared
+with that station, and a step reaching outside it is declined with nothing
+held and nothing driven. A claim is a lock in this conductor's own ledger
+and not a fence on the server, so without the comparison a step claiming a
+simulator, sent to a conductor pointed at the real station, would lock names
+nobody serves and scan the station. That happened once, after a deployment
+was repointed and its procedure was not.
+
+The station is the prefix up to its first separator unless the run table
+names it. That reading is rarely enough, because the motors a scan turns are
+seldom served under the name its server is, so a station is usually written
+out:
+
+```toml
+[[run]]
+prefix = "19bm:TomoScan:"
+routines = ["collect"]
+station = ["19bm:", "19bmSoft:", "19bmHXP:"]
+```
+
+Each entry is a namespace and ends in its separator, since a bare word would
+cover every name that happens to begin the same way. One entry has to hold the
+prefix, or the conductor refuses to start. That is what keeps the list from
+being left behind: repointing the prefix at a simulator without rewriting the
+list stops the conductor at startup, rather than letting a procedure written
+for the station run on the simulator, and the same holds in the other
+direction. Writing a simulator's namespace into a station's list undoes it,
+because the comparison is then told that the two are one place.
+
 **The beamline** is set here rather than worked out from the token. Asking what
 is waiting at a beamline is a question anybody may ask, and a token is who you
 are. Tying them together would mean an operator could not ask what 7-BM is

@@ -175,12 +175,22 @@ def repertoire_for(config: ConductorConfig) -> Repertoire:
 def _offered(choice: EngineChoice) -> tuple[frozenset[str], Running]:
     """One configured engine, bound to the routines it was said to run."""
     match choice:
-        case TomoscanServer(prefix=prefix, routines=routines, scan_timeout=bound, places=places):
+        case TomoscanServer(
+            prefix=prefix,
+            routines=routines,
+            scan_timeout=bound,
+            places=places,
+            station=station,
+        ):
             engine: Running = (
-                TomoscanEngine(prefix=prefix, routines=routines, places=places)
+                TomoscanEngine(prefix=prefix, routines=routines, places=places, namespaces=station)
                 if bound is None
                 else TomoscanEngine(
-                    prefix=prefix, routines=routines, places=places, scan_timeout=bound
+                    prefix=prefix,
+                    routines=routines,
+                    places=places,
+                    namespaces=station,
+                    scan_timeout=bound,
                 )
             )
         case EngineProfile(profile=profile, routines=routines):

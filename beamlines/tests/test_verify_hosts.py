@@ -10,11 +10,13 @@ routine the operation register does not declare refuses every dispatch
 at that beamline, which is what four Refused scans turned out to be.
 
 The sharper one is a confirmed run step whose scopes name one station
-while the conductor drives another. It is the opposite of a refusal and
-it was reported as a refusal for a while, which is worse than reporting
-nothing: `control.writable` reaches `EpicsControl` and fences set steps,
-and nothing anywhere compares a run step's scopes to the engine. So such
-a step takes a claim that protects nothing and runs on the prefix.
+while the conductor drives another. It was reported as a refusal before
+anything refused it, which is worse than reporting nothing:
+`control.writable` reaches `EpicsControl` and fences set steps only, so
+a conductor without the station fence takes a claim that protects
+nothing and runs on the prefix, and one with it declines the step. The
+station is read the conductor's way, from the run table's own list where
+it names one and from the prefix where it does not.
 
 Two of these checks had no honest coverage before. The writable fence
 was exercised only through run steps, which it does not govern, and no
@@ -54,17 +56,35 @@ def _answer(
     token: str = "",
     unit_lines: str = ARMED,
     later_tables: str = "",
+    station: str = "",
 ) -> str:
     prefix_line = f'prefix = "{prefix}"\n' if prefix else ""
+    station_line = f"station = {station}\n" if station else ""
     return (
         f"== conductor.revision\n{revision}\n"
         f"== reporter.revision\n{revision}\n"
         f"== conductor.config\n"
         f'beamline = "7-bm"\n{token}routines = {routines}\n'
-        f"{prefix_line}writable = {writable}\n"
+        f"{prefix_line}{station_line}writable = {writable}\n"
         f"{later_tables}"
         f"== units\n{unit_lines}"
     )
+
+
+HARDWARE_ROW = (
+    '[[procedure]]\nname = "Scan the stage"\nconfirmed = true\n\n'
+    '  [[procedure.step]]\n  kind = "run"\n  operation = "tomography_scan"\n'
+    '  scopes = ["7bmb1:aero:m3", "7bmbHXP:m2"]\n'
+)
+"""A confirmed scan over a sample stage served under two names, as 7-BM's is.
+
+Written here rather than read from the register, where the hardware row
+is unconfirmed and should stay so until somebody owning the beamline
+time says otherwise.
+"""
+
+STAGE_STATION = '["7bmb1:", "7bmbHXP:"]'
+"""A station naming the scan server's namespace and the hexapod's beside it."""
 
 
 def _a_register(root: Path, beamline: str, procedures: str) -> Path:
@@ -208,8 +228,10 @@ def test_a_run_step_claiming_another_station_names_both_things_it_can_cost(
     conductor gained the station fence and began declining it, and the
     corrected message went stale the other way.
 
-    What does not go stale is the disagreement and the fix, so the
-    message carries both outcomes and says which side to change.
+    What does not go stale is the disagreement and how to tell the fix,
+    so the message carries both outcomes and both sides, each with the
+    fact that decides it: a station that does not serve the names wants
+    the register corrected, and one that does wants its run table told.
     """
     host_says(_answer(prefix="7bm:TomoScan:"))
     report = check("7-bm", "host", BEAMLINES, [], None)
@@ -218,7 +240,8 @@ def test_a_run_step_claiming_another_station_names_both_things_it_can_cost(
     assert "declines that step" in claim
     assert "cannot dispatch" in claim
     assert "reports success" in claim
-    assert "Correct the register" in claim
+    assert "Correct the register if the station does not serve" in claim
+    assert "add their namespace to the run table's station if it does" in claim
 
 
 def test_a_confirmed_run_step_claiming_the_station_it_drives_is_not_reported(
@@ -264,6 +287,151 @@ def test_a_confirmed_step_that_drives_no_device_is_not_measured_against_a_prefix
     report = check("7-bm", "host", tree, [], None)
 
     assert not any("Move a dataset" in p for p in report.problems)
+
+
+def test_a_station_list_is_read_with_the_run_table_that_names_it() -> None:
+    config = (
+        "[[run]]\n"
+        'prefix = "7bmb1:TomoScan:"\nroutines = ["tomography_scan"]\n'
+        f"station = {STAGE_STATION}\n"
+        '[[run]]\nroutines = ["move"]\nprofile = "transfers:mover"\n'
+    )
+    assert engines(config) == [
+        Engine(
+            profile="",
+            prefix="7bmb1:TomoScan:",
+            routines=("tomography_scan",),
+            station=("7bmb1:", "7bmbHXP:"),
+        ),
+        Engine(profile="transfers:mover", prefix="", routines=("move",)),
+    ]
+
+
+def test_the_probe_carries_a_station_list_off_the_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The probe sends only the lines it asks for, so a key it skips never arrives.
+
+    Parsed here and dropped by the probe, a station would read as a table
+    naming none, and every claim on a motor under another name would be
+    reported against a conductor that allows it. The probe is run for
+    real, in a home of its own and with no keeper named, so it reaches
+    nothing beyond the files written here.
+    """
+    home = tmp_path / "home"
+    (home / ".config" / "cora").mkdir(parents=True)
+    (home / ".config" / "cora" / "conductor-7-bm.toml").write_text(
+        'beamline = "7-bm"\n\n[[run]]\nprefix = "7bmb1:TomoScan:"\n'
+        f'routines = ["tomography_scan"]\nstation = {STAGE_STATION}\n',
+        encoding="utf-8",
+    )
+
+    def locally(target: str, script: str, ssh_opts: list[str]) -> tuple[int, str]:
+        done = subprocess.run(
+            ["bash", "-s"],
+            input=script,
+            capture_output=True,
+            text=True,
+            env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+            timeout=60,
+            check=False,
+        )
+        return done.returncode, done.stdout
+
+    monkeypatch.setattr(verify_hosts, "ask", locally)
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    assert [engine.station for engine in report.engines] == [("7bmb1:", "7bmbHXP:")]
+
+
+def test_a_confirmed_run_step_inside_a_station_the_run_table_names_is_not_reported(
+    host_says: HostSays, tmp_path: Path
+) -> None:
+    """The reason the list exists: a stage served under a name the scan server does not share.
+
+    Read off the prefix alone, the station is `7bmb1:` and the hexapod's
+    `7bmbHXP:m2` falls outside it, so a row that is right about its
+    hardware would be reported, and declined, for being right.
+    """
+    tree = _a_register(tmp_path, "7-bm", HARDWARE_ROW)
+    host_says(_answer(prefix="7bmb1:TomoScan:", station=STAGE_STATION))
+    report = check("7-bm", "host", tree, [], None)
+
+    assert not any("Scan the stage" in p for p in report.problems)
+
+
+def test_a_confirmed_run_step_outside_a_station_the_run_table_names_is_reported(
+    host_says: HostSays,
+) -> None:
+    """A station of several names still catches the row this check was written for."""
+    host_says(_answer(prefix="7bmb1:TomoScan:", station=STAGE_STATION))
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    claim = next(p for p in report.problems if "corasim7bm:" in p)
+    assert "['7bmb1:', '7bmbHXP:']" in claim
+
+
+def test_a_station_that_does_not_hold_the_prefix_is_reported_as_refusing_to_start(
+    host_says: HostSays,
+) -> None:
+    """The repoint the list must not survive, read from the host before anything is dispatched.
+
+    The conductor refuses to start on a station none of which holds its
+    prefix, so a host carrying one runs nothing at all, and comparing its
+    rows with the list would describe a conductor that is not there.
+    """
+    host_says(_answer(prefix="corasim7bm:TomoScan:", station=STAGE_STATION))
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    assert any(
+        "['7bmb1:', '7bmbHXP:']" in p and "'corasim7bm:TomoScan:'" in p and "refuses to start" in p
+        for p in report.problems
+    )
+
+
+def test_a_run_step_is_measured_against_the_run_table_that_runs_it(
+    host_says: HostSays, tmp_path: Path
+) -> None:
+    """Stations are per table now, so the first table with a prefix is not every step's.
+
+    The conductor hands a step to the engine bound to its operation and
+    compares the claim with that engine's station. Reading the first
+    prefix in the file instead would judge this row against a simulator
+    it never reaches.
+    """
+    tree = _a_register(tmp_path, "7-bm", HARDWARE_ROW)
+    host_says(
+        _answer(
+            routines='["collect"]',
+            prefix="corasim7bm:TomoScan:",
+            later_tables=(
+                '[[run]]\nprefix = "7bmb1:TomoScan:"\nroutines = ["tomography_scan"]\n'
+                f"station = {STAGE_STATION}\n"
+            ),
+        )
+    )
+    report = check("7-bm", "host", tree, [], None)
+
+    assert not any("Scan the stage" in p for p in report.problems)
+
+
+def test_a_run_step_an_engine_built_by_a_profile_runs_is_not_measured_against_a_station(
+    host_says: HostSays, tmp_path: Path
+) -> None:
+    """The conductor compares nothing there, so a report here would be one nothing acts on."""
+    tree = _a_register(tmp_path, "7-bm", HARDWARE_ROW)
+    host_says(
+        _answer(
+            routines='["collect"]',
+            prefix="corasim7bm:TomoScan:",
+            later_tables=(
+                '[[run]]\nprofile = "beamline.startup:run"\nroutines = ["tomography_scan"]\n'
+            ),
+        )
+    )
+    report = check("7-bm", "host", tree, [], None)
+
+    assert not any("Scan the stage" in p for p in report.problems)
 
 
 def test_an_inline_token_in_a_host_configuration_is_reported(host_says: HostSays) -> None:

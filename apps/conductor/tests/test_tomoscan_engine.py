@@ -728,7 +728,7 @@ def test_the_station_is_the_prefix_up_to_its_first_separator() -> None:
     """
     built = TomoscanEngine(prefix="19bm:TomoScan:", routines=frozenset({ROUTINE}))
 
-    assert built.station == "19bm:"
+    assert built.station == ("19bm:",)
 
 
 def test_a_simulator_prefix_gives_a_station_the_real_one_does_not_cover() -> None:
@@ -741,8 +741,8 @@ def test_a_simulator_prefix_gives_a_station_the_real_one_does_not_cover() -> Non
     simulated = TomoscanEngine(prefix="corasim19bm:TomoScan:", routines=frozenset({ROUTINE}))
     station = TomoscanEngine(prefix="19bm:TomoScan:", routines=frozenset({ROUTINE}))
 
-    assert simulated.station == "corasim19bm:"
-    assert not "corasim19bm:".startswith(station.station)
+    assert simulated.station == ("corasim19bm:",)
+    assert not any("corasim19bm:".startswith(namespace) for namespace in station.station)
 
 
 def test_a_prefix_with_no_separator_is_its_own_station() -> None:
@@ -753,4 +753,20 @@ def test_a_prefix_with_no_separator_is_its_own_station() -> None:
     """
     odd = TomoscanEngine(prefix="scanserver", routines=frozenset({ROUTINE}))
 
-    assert odd.station == "scanserver"
+    assert odd.station == ("scanserver",)
+
+
+def test_a_station_the_deployment_names_replaces_the_one_read_off_the_prefix() -> None:
+    """Replaced rather than added to, so a list can be narrower than the segment.
+
+    A deployment naming `19bm:TomoScan:` and `19bmSoft:` has said a
+    claim on `19bm:det:` is not this server's, and a station that kept
+    `19bm:` beside the list would quietly admit it.
+    """
+    built = TomoscanEngine(
+        prefix="19bm:TomoScan:",
+        routines=frozenset({ROUTINE}),
+        namespaces=("19bm:TomoScan:", "19bmSoft:"),
+    )
+
+    assert built.station == ("19bm:TomoScan:", "19bmSoft:")

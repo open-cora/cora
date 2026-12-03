@@ -378,6 +378,91 @@ def test_a_places_table_that_cannot_be_used_is_refused_at_load(
         from_mapping(settings)
 
 
+def test_a_run_table_naming_no_station_leaves_the_engine_to_read_one_off_the_prefix() -> None:
+    settings = _settings()
+    settings["run"] = {"prefix": "19bm:TomoScan:", "routines": ["collect"]}
+
+    (engine,) = from_mapping(settings).engines
+
+    assert isinstance(engine, TomoscanServer)
+    assert engine.station == ()
+
+
+def test_a_run_table_naming_a_station_carries_each_namespace_in_order() -> None:
+    """What 19-BM writes: its server's namespace, and the two its motors are under."""
+    settings = _settings()
+    settings["run"] = {
+        "prefix": "19bm:TomoScan:",
+        "routines": ["collect"],
+        "station": ["19bm:", " 19bmSoft:", "19bmHXP:"],
+    }
+
+    (engine,) = from_mapping(settings).engines
+
+    assert isinstance(engine, TomoscanServer)
+    assert engine.station == ("19bm:", "19bmSoft:", "19bmHXP:")
+
+
+@pytest.mark.parametrize(
+    ("prefix", "station"),
+    [
+        ("corasim19bm:TomoScan:", ["19bm:", "19bmSoft:", "19bmHXP:"]),
+        ("19bm:TomoScan:", ["corasim19bm:"]),
+        ("19bm:TomoScan:", ["19bmSoft:", "19bmHXP:"]),
+    ],
+    ids=["repointed-to-the-simulator", "repointed-to-the-station", "server-left-out"],
+)
+def test_a_station_that_does_not_hold_the_prefix_is_refused_at_load(
+    prefix: str, station: list[str]
+) -> None:
+    """The repoint the station check exists for, made with the list left behind.
+
+    A conductor moved between its simulator and the station without its
+    list would compare claims with the place it no longer drives, which
+    is the drift a station of one namespace could never fall into.
+    Refusing to start is what keeps a list from being that second thing
+    to forget.
+    """
+    settings = _settings()
+    settings["run"] = {"prefix": prefix, "routines": ["collect"], "station": station}
+
+    with pytest.raises(ConfigError, match=r"run\.station .* none of them holds run\.prefix"):
+        from_mapping(settings)
+
+
+@pytest.mark.parametrize(
+    ("station", "complaint"),
+    [
+        ("19bm:", "must be a list"),
+        ([], "non-empty list of namespaces"),
+        (["19bm"], "each ending in ':'"),
+        ([":"], "each ending in ':'"),
+        (["19bm:", 7], "each ending in ':'"),
+    ],
+    ids=["a-string", "empty", "a-bare-word", "only-a-separator", "not-a-string"],
+)
+def test_a_station_that_cannot_be_used_is_refused_at_load(station: object, complaint: str) -> None:
+    """A bare word would cover by spelling, so `19bm` would hold `19bmSoft:` and more."""
+    settings = _settings()
+    settings["run"] = {"prefix": "19bm:TomoScan:", "routines": ["collect"], "station": station}
+
+    with pytest.raises(ConfigError, match=complaint):
+        from_mapping(settings)
+
+
+def test_a_station_on_a_profile_table_is_refused_rather_than_ignored() -> None:
+    """Read and dropped, it would say claims there are compared when nothing compares them."""
+    settings = _settings()
+    settings["run"] = {
+        "profile": "beamline.startup:run",
+        "routines": ["flyscan"],
+        "station": ["19bm:"],
+    }
+
+    with pytest.raises(ConfigError, match=r"run\.station .* names a profile"):
+        from_mapping(settings)
+
+
 def test_a_scan_timeout_that_is_not_a_number_is_refused_at_load() -> None:
     settings = _settings()
     settings["run"] = {

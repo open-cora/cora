@@ -408,6 +408,14 @@ class TomoscanEngine:
     is opened there. Empty means this engine places nothing, and a step
     naming a place is refused.
     """
+    namespaces: tuple[str, ...] = ()
+    """The station's namespaces as the deployment named them, or empty to read them off the prefix.
+
+    Taken as given. The configuration is where a list is held to the one
+    rule it has to keep, that one entry holds the prefix, because a list
+    that broke it is a file somebody has to fix rather than an engine
+    anything could build.
+    """
 
     def __post_init__(self) -> None:
         """Refuse a widened allowlist before anything can ask for a run.
@@ -476,17 +484,26 @@ class TomoscanEngine:
     """
 
     @property
-    def station(self) -> str:
-        """The namespace a claim at this server would share with it.
+    def station(self) -> tuple[str, ...]:
+        """The namespaces a claim at this server's station may name.
 
-        `19bm:TomoScan:` is served by the station that serves
-        `19bm:det:`, so what a claim can be compared against is `19bm:`
-        rather than the whole prefix. Comparing the whole would refuse
-        every honest claim at the beamline, because no procedure claims
-        the scan server itself.
+        The deployment's own list when it named one. Otherwise the prefix up
+        to its first separator: `19bm:TomoScan:` is served by the station
+        that serves `19bm:det:`, so what a claim can be compared against is
+        `19bm:` rather than the whole prefix. Comparing the whole would
+        refuse every honest claim at the beamline, because no procedure
+        claims the scan server itself.
+
+        That segment is a reading of a naming habit and not the station.
+        The motors at 19-BM are served under `19bmSoft:` and `19bmHXP:`,
+        neither of which begins `19bm:`, and a sample stage served under
+        two names can share at most one of them with its scan server.
+        Which is why a deployment can name the station whole.
         """
+        if self.namespaces:
+            return self.namespaces
         head, separator, _ = self.prefix.partition(NAMESPACE_SEPARATOR)
-        return head + separator if separator else self.prefix
+        return (head + separator if separator else self.prefix,)
 
     def run(self, routine: str, parameters: Mapping[str, object], cites: Citation | None) -> Ran:
         """Set a scan up, start it, wait for it, and say what it recorded."""
