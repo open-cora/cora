@@ -94,6 +94,33 @@ def test_the_excluded_directory_covers_every_project() -> None:
     )
 
 
+def test_every_python_file_outside_the_projects_is_enumerated() -> None:
+    """The other edge of the exclusion: a directory no enumerator names is read by no rule.
+
+    The enumerators name their directories, so one added to the tree later
+    is invisible to every rule here until somebody adds it to a list, and
+    nothing fails in the meantime. The fleet page and the event tail sat in
+    such a directory while their behaviour was tested in this tier.
+    """
+    projects = _project_directories()
+    reached = {
+        path.relative_to(TREE_ROOT).as_posix()
+        for path in tracked_source_files() | tracked_test_files()
+    }
+    unread = sorted(
+        line
+        for line in _every_tracked_file()
+        if line.endswith(".py")
+        and not any(line.startswith(f"{project}/") for project in projects)
+        and line not in reached
+    )
+    assert not unread, (
+        f"These are this tier's Python files and no enumerator returns them: {unread}. "
+        "Every rule here ranges over the enumerators, so none of them reads these. "
+        "Name the directory in tests/_tracked.py."
+    )
+
+
 def test_no_enumerated_file_belongs_to_a_project() -> None:
     """The result of the exclusion, checked against what a project really is."""
     projects = _project_directories()

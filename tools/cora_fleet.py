@@ -515,7 +515,7 @@ def _behind_main(root: Path) -> int | None:
 
 def distance_to_head(root: Path, revision: str) -> int | None:
     """How many commits a deployed revision is behind this checkout, or None if not held."""
-    if not re.fullmatch(r"[0-9a-f]{7,40}", revision):
+    if not re.fullmatch(r"[a-f0-9]{7,40}", revision):
         return None
     if subprocess.run(
         ["git", "-C", str(root), "merge-base", "--is-ancestor", revision, "HEAD"],
@@ -1743,7 +1743,7 @@ def _sources(
     book_source = {
         "id": "book",
         "name": "Address book",
-        "via": "beamlines/hosts.toml, untracked",
+        "via": "hosts.toml in beamlines/, untracked",
         "state": "partial" if gaps else "reading",
         "why": ("Missing: " + "; ".join(gaps) + ".")
         if gaps

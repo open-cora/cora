@@ -163,7 +163,8 @@ class Attribution:
         """Take whatever this event teaches about where work is running."""
         if str(event.get("event_type")) not in OPENS_A_STREAM:
             return
-        beamline = (event.get("payload") or {}).get("beamline")
+        payload: dict[str, Any] = event.get("payload") or {}
+        beamline = payload.get("beamline")
         if isinstance(beamline, str):
             self._by_stream[str(event["stream_id"])] = beamline
             self._by_correlation.setdefault(str(event["correlation_id"]), beamline)
@@ -219,10 +220,7 @@ def format_row(event: dict[str, Any], beamline: str | None) -> str:
     clock = str(event["occurred_at"])[11:19]
     where = (beamline or UNATTRIBUTED).ljust(6)
     who = principal_name(event).ljust(8)
-    return (
-        f"  {clock}  {where}  {who}  "
-        f"{str(event['event_type']).ljust(28)}  {summarise(event)}"
-    )
+    return f"  {clock}  {where}  {who}  {str(event['event_type']).ljust(28)}  {summarise(event)}"
 
 
 def _request(url: str, token: str | None, timeout: float, context: ssl.SSLContext) -> Any:
