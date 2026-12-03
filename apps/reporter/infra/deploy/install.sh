@@ -287,15 +287,31 @@ extras_for() {
 if [ "${SYNC:-0}" = "1" ]; then
     command -v uv >/dev/null || die "SYNC=1 needs uv on PATH"
     wanted="$(extras_for "${SOURCE}" "${CONFIG}")"
+    # Whether a unit runs from this copy is asked of the directories rather
+    # than read off the spelling. One home can be reached by two paths, a
+    # link and what it points at, and a unit names the copy by whichever
+    # its install was run through. Measured at a beamline: the feed's unit
+    # spelled the copy one way and this script the other, so a comparison of
+    # strings found no sibling, and the exact sync would have removed the
+    # feed's libraries.
+    own_copy="$(cd "${APP_DIR}" && pwd -P)"
     for sibling in "${UNIT_DIR}"/cora-reporter.service "${UNIT_DIR}"/cora-reporter-*.service; do
         [ -f "${sibling}" ] || continue
         [ "${sibling##*/}" != "${UNIT}" ] || continue
         command="$(sed -n 's/^ExecStart=//p' "${sibling}" | head -n 1)"
-        case "${command}" in
-            "${PYTHON} -m reporter "*) ;;
+        interpreter="${command%% *}"
+        case "${interpreter}" in
+            */.venv/bin/python3) ;;
             *) continue ;;
         esac
-        arguments="${command#"${PYTHON} -m reporter "}"
+        case "${command}" in
+            "${interpreter} -m reporter "*) ;;
+            *) continue ;;
+        esac
+        # A unit naming another copy, or one that is gone, shares nothing.
+        copy="$(cd "${interpreter%/.venv/bin/python3}" 2>/dev/null && pwd -P)" || continue
+        [ "${copy}" = "${own_copy}" ] || continue
+        arguments="${command#"${interpreter} -m reporter "}"
         configuration="$(printf '%s\n' "${arguments}" | sed -n 's/^--config \([^ ]*\).*/\1/p')"
         [ -r "${configuration}" ] || die "${sibling##*/} runs from this virtualenv with ${configuration:-no configuration},
     which cannot be read here. A sync from here cannot tell which libraries
@@ -396,12 +412,25 @@ prefix, environment, suffixes = sys.argv[1], sys.argv[2], sys.argv[3:]
 # these afterwards would leave the probe searching a different network
 # from the one the service will search, which is a preflight that can
 # pass for a beamline where nothing will answer.
+#
+# Read the way systemd reads the same file for the service, which takes a
+# value in one pair of matching quotes without them. An address list of
+# several entries has to be quoted there, and kept quoted here the first
+# and last entries are not addresses at all, so the probe searched a
+# shorter list than the service. Measured at a beamline, where it refused
+# an install whose service would have reached every record.
+def unquoted(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
 if os.path.isfile(environment):
     with open(environment, encoding="utf-8") as settings:
         for line in settings:
             name, assigned, value = line.strip().partition("=")
-            if assigned and not name.startswith("#"):
-                os.environ[name.strip()] = value.strip()
+            if assigned and not name.startswith(("#", ";")):
+                os.environ[name.strip()] = unquoted(value.strip())
 
 import epics  # noqa: E402
 
