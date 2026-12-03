@@ -127,17 +127,20 @@ A token that succeeds proves nothing on its own: a deployment with no
 identical from the outside until something is refused.
 
 ```bash
+policy="$(sed -n 's/^AUTHZ_POLICY_ID=//p' "$CORA_ROOT/etc/keeper.env")"
 curl --cacert "$CORA_ROOT/etc/tls/ca.crt" -o /dev/null -w '%{http_code}\n' \
   -H "Authorization: Bearer $(cat "$CORA_ROOT/etc/tokens/2-bm.token")" \
-  "https://$HOST:8443/events"
+  "https://$HOST:8443/policies/$policy"
 curl --cacert "$CORA_ROOT/etc/tls/ca.crt" -o /dev/null -w '%{http_code}\n' \
-  -H "Authorization: Bearer $(cat "$CORA_ROOT/etc/tokens/viewer.token")" \
-  "https://$HOST:8443/events"
+  -H "Authorization: Bearer $(cat "$CORA_ROOT/etc/tokens/admin.token")" \
+  "https://$HOST:8443/policies/$policy"
 ```
 
-403 then 200. A beamline token holds no log read and the viewer's does, so the
-pair separates an enforcing deployment from a permissive one in a way either
-request alone cannot.
+403 then 200. Reading the rulebook is the administrator's alone, so the pair
+separates an enforcing deployment from a permissive one in a way either request
+alone cannot. An empty policy id is an answer too: nothing is enforced. The
+event log is not the read to ask, because every beamline holds it for its
+reporter.
 
 ## The wire
 

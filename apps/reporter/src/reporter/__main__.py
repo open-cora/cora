@@ -317,6 +317,10 @@ def poll(arguments: argparse.Namespace, config: ReporterConfig) -> int:
     with httpx.Client(timeout=POLLING_REQUEST_TIMEOUT_SECONDS) as http:
         client: Any = http
         tracking = HttpTracking(client, config.base_url, config.token, beamline=arguments.beamline)
+        refused = log_that_will_not_open(tracking)
+        if refused is not None:
+            print(f"configuration: {refused}", file=sys.stderr)
+            return 2
         reporting = HttpReporting(client, config.base_url, config.token)
         placing = (
             HttpPlacing(client, client, config.base_url, config.token)
@@ -333,6 +337,31 @@ def poll(arguments: argparse.Namespace, config: ReporterConfig) -> int:
             asking=asking,
             stopping=stopping,
         )
+
+
+def log_that_will_not_open(tracking: HttpTracking) -> str | None:
+    """Whether the keeper refuses this principal its log, said the way a person would fix it.
+
+    The first read of the log is the whole replay, so it is made here,
+    before the first pass. A refusal is configuration and stays a refusal
+    however often it is asked, so the process stops with the grant to add
+    rather than starting a loop whose every pass fails. A keeper that does
+    not answer is not configuration: the first pass reads the log from the
+    beginning instead, and a pass that fails says so and is tried again.
+    """
+    try:
+        read = tracking.catch_up()
+    except RefusedError as refusal:
+        return (
+            f"the keeper would not let this principal read its event log: {refusal}. "
+            f"A poller follows the log for the work it is owed an account of, so the "
+            f"keeper's policy has to grant this principal ReadEventLog."
+        )
+    except UnavailableError as unreachable:
+        print(f"the keeper's log could not be read yet: {unreachable}", file=sys.stderr)
+        return None
+    print(f"read {read} events from the keeper's log")
+    return None
 
 
 def far_side(named: str) -> Watching:

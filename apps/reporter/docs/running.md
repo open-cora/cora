@@ -127,6 +127,13 @@ feed that is down loses what its engine said meanwhile, a poller that is
 down catches up when it comes back, and nothing a poller does should be able
 to take a feed down with it.
 
+A poller learns what it is owed from the keeper's own event log, which it
+reads from the beginning as it starts and onward from there on every pass.
+So the keeper's policy has to grant its principal `ReadEventLog`. Without
+it the process stops as it starts, naming that grant, rather than running
+a loop whose every pass would fail. The log cannot be narrowed to one
+beamline, so `--beamline` is applied as it is read.
+
 Each needs only its own libraries. Asking Globus needs `--extra watch` and
 asking a scan server needs `--extra epics`, so a host asking only Globus
 starts without a control-system library, and a feed starts without the

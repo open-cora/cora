@@ -25,9 +25,12 @@ turned out. Both are answered by adapters, like everything else.
 
 The driver parks an execution at such a step rather than ending it, and
 the ending this reports is what the keeper reads a parked execution as
-ready from. So `Tracking` reads parked executions as well as ended ones:
-a watcher that read only ended ones would resolve nothing a parked walk
-waits on, and that walk would never go on.
+ready from. So `Tracking` has to find every handoff still owed an ending,
+however old, or a parked walk waits for good. Its adapter follows the
+keeper's own log from the first event rather than listing executions:
+the log holds every handoff and every ending in the order they were
+committed, a pass reads only what is new, and nothing has to be kept on
+disk, because a start replays it.
 
 `placing` records where finished work left data. A move carries whatever
 sits under a path in one place to the same path in another, so every
