@@ -11,10 +11,10 @@ dependencies = [
 ]
 
 [tool.uv]
-# Not a package, and not a candidate to become one. `beamlines/` holds scripts
-# an operator runs with a path, and `tests/` holds checks that range over the
-# tree. Nothing installs either, so building a wheel from this would produce an
-# artefact with no consumer.
+# Not a package, and not a candidate to become one. `beamlines/` and `tools/`
+# hold scripts an operator runs with a path, and `tests/` holds checks that
+# range over the tree. Nothing installs any of them, so building a wheel from
+# this would produce an artefact with no consumer.
 package = false
 
 [dependency-groups]
@@ -28,7 +28,7 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-src = ["tests", "beamlines"]
+src = ["tests", "beamlines", "tools"]
 
 [tool.ruff.lint]
 select = [
@@ -71,8 +71,13 @@ indent-style = "space"
 known-first-party = ["tests", "descriptor", "seed_devices"]
 
 [tool.pyright]
-include = ["tests", "beamlines"]
+include = ["tests", "beamlines", "tools"]
 exclude = ["**/__pycache__"]
+# The fleet page imports the host probe and the descriptors from `beamlines/`,
+# which it puts on the path when it runs. Pyright looks for a module beside the
+# importing file and in each directory above it, which is how `beamlines/tests/`
+# reaches them, and `tools/` has them in neither.
+executionEnvironments = [{ root = "tools", extraPaths = ["beamlines"] }]
 pythonVersion = "3.13"
 typeCheckingMode = "strict"
 useLibraryCodeForTypes = true

@@ -27,9 +27,10 @@ concurrency:
 # them can share a working directory with another.
 jobs:
   tree:
-    # What belongs to no project: `beamlines/`, which describes a facility, and
-    # `tests/`, the checks that range over more than one project. Neither was in
-    # any lane until this one, so neither was linted, typechecked or run by CI.
+    # What belongs to no project: `beamlines/`, which describes a facility,
+    # `tests/`, the checks that range over more than one project, and `tools/`,
+    # the programs an operator runs against the fleet. The first two were in no
+    # lane until this one, so neither was linted, typechecked or run by CI.
     #
     # It has no mirror. This code is the tree's, so it travels with the tree.
     name: Tree (lint, typecheck, cross-cutting tests)

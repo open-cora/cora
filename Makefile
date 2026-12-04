@@ -22,10 +22,13 @@ KEEPER_DIR := apps/keeper
 REPORTER_DIR := apps/reporter
 
 # What belongs to no project: `beamlines/`, which describes a facility rather
-# than a system, and `tests/`, the checks that range over more than one of
-# them. This is the tree's own lane, and it exists because those two were in
-# none: unlinted, untypechecked, and tested only when somebody typed it.
-TREE_STYLED := tests beamlines
+# than a system, `tests/`, the checks that range over more than one of them,
+# and `tools/`, the programs an operator runs against the whole fleet. This is
+# the tree's own lane, and it exists because the first two were in none:
+# unlinted, untypechecked, and tested only when somebody typed it.
+# tests/test_every_tree_directory_is_in_the_tree_lane.py holds this list to
+# the directories git holds, because a directory left off it fails nothing.
+TREE_STYLED := tests beamlines tools
 
 help:
 	@echo "CORA: one development tree, projects that ship apart."
@@ -60,9 +63,9 @@ help:
 	@echo "The reporter (delegated to apps/reporter):"
 	@echo "  refresh-captures Re-record the fixtures from a real engine and store"
 	@echo
-	@echo "This tree's own (beamlines/ and tests/, which belong to no project):"
-	@echo "  tree-lint       Run ruff over tests and beamlines"
-	@echo "  tree-typecheck  Run pyright, strict, over tests and beamlines"
+	@echo "This tree's own (beamlines/, tests/ and tools/, which belong to no project):"
+	@echo "  tree-lint       Run ruff over tests, beamlines and tools"
+	@echo "  tree-typecheck  Run pyright, strict, over tests, beamlines and tools"
 	@echo "  tree-test       Run the cross-cutting checks and the beamline tests"
 	@echo
 	@echo "This tree:"

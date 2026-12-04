@@ -18,6 +18,12 @@ nothing and runs on the prefix, and one with it declines the step. The
 station is read the conductor's way, from the run table's own list where
 it names one and from the prefix where it does not.
 
+Two reports are ones the conductor cannot make. A station list naming the
+simulator's namespace passes the conductor's own comparison, and only this
+reads the simulator's unit. A confirmed procedure citing an operation no
+run table runs was skipped as a step with no station, when the keeper
+never offers it to that conductor at all.
+
 Two of these checks had no honest coverage before. The writable fence
 was exercised only through run steps, which it does not govern, and no
 confirmed procedure in any register has a set step at all, so the branch
@@ -57,9 +63,11 @@ def _answer(
     unit_lines: str = ARMED,
     later_tables: str = "",
     station: str = "",
+    simulated: str = "",
 ) -> str:
     prefix_line = f'prefix = "{prefix}"\n' if prefix else ""
     station_line = f"station = {station}\n" if station else ""
+    simulator = f"== sim.prefix\n{simulated}\n" if simulated else ""
     return (
         f"== conductor.revision\n{revision}\n"
         f"== reporter.revision\n{revision}\n"
@@ -68,6 +76,7 @@ def _answer(
         f"{prefix_line}{station_line}writable = {writable}\n"
         f"{later_tables}"
         f"== units\n{unit_lines}"
+        f"{simulator}"
     )
 
 
@@ -85,6 +94,18 @@ time says otherwise.
 
 STAGE_STATION = '["7bmb1:", "7bmbHXP:"]'
 """A station naming the scan server's namespace and the hexapod's beside it."""
+
+SIMULATED = "corasim7bm:TomoScan:"
+"""The prefix 7-BM's simulator serves, as the probe reads it off the simulator's unit."""
+
+SCAN_AND_SEND = (
+    '[[procedure]]\nname = "Scan and send"\nconfirmed = true\n\n'
+    '  [[procedure.step]]\n  kind = "run"\n  operation = "tomography_scan"\n'
+    '  scopes = ["corasim7bm:"]\n\n'
+    '  [[procedure.step]]\n  kind = "run"\n  operation = "move"\n  drives_no_device = true\n\n'
+    '  [[procedure.step]]\n  kind = "run"\n  operation = "move"\n  drives_no_device = true\n'
+)
+"""A confirmed scan followed by two moves, written for a host that runs only the scan."""
 
 
 def _a_register(root: Path, beamline: str, procedures: str) -> Path:
@@ -432,6 +453,98 @@ def test_a_run_step_an_engine_built_by_a_profile_runs_is_not_measured_against_a_
     report = check("7-bm", "host", tree, [], None)
 
     assert not any("Scan the stage" in p for p in report.problems)
+
+
+def test_a_station_naming_the_simulators_namespace_is_the_one_report_the_host_gets(
+    host_says: HostSays,
+) -> None:
+    """The hole the station rule leaves, which the conductor's own comparison passes.
+
+    The register's confirmed row claims the simulator's namespace, and a
+    station naming it beside the stage's lets the claim through, so the
+    station check stays quiet while the simulator's scan would drive the
+    stage's server. Nothing else here says so.
+    """
+    host_says(
+        _answer(prefix="7bmb1:TomoScan:", station='["7bmb1:", "corasim7bm:"]', simulated=SIMULATED)
+    )
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    [problem] = report.problems
+    assert "'7bmb1:TomoScan:'" in problem
+    assert "simulator serves 'corasim7bm:TomoScan:'" in problem
+    assert "one place" in problem
+    assert "Take ['corasim7bm:'] out of the station" in problem
+
+
+def test_a_station_entry_under_the_simulators_namespace_is_reported_though_narrower(
+    host_says: HostSays,
+) -> None:
+    """The simulator is its namespace and not only its prefix, as a station is read off one."""
+    host_says(
+        _answer(
+            prefix="7bmb1:TomoScan:",
+            station='["7bmb1:", "corasim7bm:aero:"]',
+            simulated=SIMULATED,
+        )
+    )
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    assert any("Take ['corasim7bm:aero:'] out of the station" in p for p in report.problems)
+
+
+def test_a_run_table_pointed_at_its_simulator_is_not_reported_for_naming_it(
+    host_says: HostSays,
+) -> None:
+    host_says(_answer(prefix=SIMULATED, station='["corasim7bm:"]', simulated=SIMULATED))
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    assert report.problems == []
+
+
+def test_a_station_clear_of_the_simulators_namespace_is_not_reported(
+    host_says: HostSays, tmp_path: Path
+) -> None:
+    tree = _a_register(tmp_path, "7-bm", HARDWARE_ROW)
+    host_says(_answer(prefix="7bmb1:TomoScan:", station=STAGE_STATION, simulated=SIMULATED))
+    report = check("7-bm", "host", tree, [], None)
+
+    assert report.problems == []
+
+
+def test_a_confirmed_procedure_whose_operation_no_run_table_runs_is_reported(
+    host_says: HostSays,
+) -> None:
+    """Skipped before, as a step with no station to measure, when it is a procedure that cannot run.
+
+    A conductor asks for work by the routines it runs, so the keeper never
+    offers it this row, and a dispatch would wait at Dispatched while
+    every service here reads healthy.
+    """
+    host_says(_answer(routines='["collect"]'))
+    report = check("7-bm", "host", BEAMLINES, [], None)
+
+    claim = next(p for p in report.problems if "'Tomography scan'" in p)
+    assert "runs ['tomography_scan'], which no run table here names" in claim
+    assert "never offered a dispatch of it, which waits at Dispatched" in claim
+    assert "takes it and declines the step" in claim
+
+
+def test_a_procedure_missing_one_operation_is_reported_once_naming_only_that_operation(
+    host_says: HostSays, tmp_path: Path
+) -> None:
+    """The keeper offers or withholds an execution whole, so the procedure is what is reported.
+
+    Its scan runs here and its two moves do not. The moves drive no
+    device, so the station has nothing to say about them, and they still
+    need an engine.
+    """
+    tree = _a_register(tmp_path, "7-bm", SCAN_AND_SEND)
+    host_says(_answer())
+    report = check("7-bm", "host", tree, [], None)
+
+    [claim] = [p for p in report.problems if "'Scan and send'" in p]
+    assert "runs ['move'], which no run table here names" in claim
 
 
 def test_an_inline_token_in_a_host_configuration_is_reported(host_says: HostSays) -> None:

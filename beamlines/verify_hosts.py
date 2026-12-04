@@ -15,12 +15,13 @@ The targets are in the deployment address book, not here. See
 beamlines/hosts.example.toml for why a machine's name is not written
 into a published file.
 
-Read-only. It runs `ssh` and reads six things per host, and writes
-nothing anywhere: the revisions, the conductor's configuration, the
-listed part of the running conductor's environment, the account's
-units, whether the keeper the conductor is configured with answers
-from that host, and how many errors the conductor has logged in the
-last ten minutes. The keeper is asked for its health with no
+Read-only. It runs `ssh` and writes nothing anywhere. Per host it reads
+the revisions, the conductor's configuration, the listed part of the
+running conductor's environment, the account's units, the prefix the
+account's simulator serves as its own unit names it, whether the keeper
+the conductor is configured with answers from that host, how many
+errors the conductor has logged in the last ten minutes, and how long
+the host has been up. The keeper is asked for its health with no
 credential, the same anonymous read anyone on that network can make.
 `tools/cora_fleet.py` draws the same answer on a page.
 
@@ -35,7 +36,7 @@ Both exist because the same question has two halves. A procedure that
 cannot run is either a procedure the keeper does not have or a conductor
 configured not to run it, and until now only the first half had a check.
 
-## The four things it compares
+## What it compares
 
 **The revision.** Each install leaves a REVISION naming the commit. The
 fleet drifted to three different revisions without anything reporting
@@ -86,16 +87,36 @@ consequence is a message that goes stale the next time the other side
 changes, and the other side is a different repository that ships on its
 own.
 
+**The station against the account's simulator.** The station rule leaves
+one hole, and the conductor cannot see it, because only this reads the
+simulator's unit. A run table's station list naming the simulator's
+namespace beside the station's own tells the comparison that the two are
+one place, so a procedure written for the simulator passes it and drives
+the station's prefix. The rule that a list must hold its prefix does not
+catch it, because the station's own entry does. A table whose prefix is
+itself under the simulator's namespace is a conductor pointed at its
+simulator on purpose, and is not reported.
+
+**The routines against what a confirmed procedure runs.** A conductor asks
+the keeper for work by the routines it runs, and the keeper answers only
+with an execution whose every routine is among them. So a dispatch of a
+confirmed procedure citing an operation that no run table names is never
+offered to that conductor, and waits at Dispatched while every service
+reads healthy. The fleet page sees that execution once it is waiting;
+this sees the procedure before anything is dispatched. A conductor from
+before that narrowing took the execution and declined the step instead,
+so the report names both outcomes, for the reason the station's does.
+
 **The arming against what a reboot would restore.** A unit that is running
 and not enabled disappears at the next reboot of its host, and a unit
 enabled with no `ConditionHost` starts on every lingering host in the
 account. Both read as healthy in `is-active`, and both have happened here.
 
-This one covers the whole account from a single host, which the other
-three cannot. A beamline's `~/.config/systemd/user` is one NFS directory
-mounted by every machine in that account, so `is-enabled` and each unit's
-`ConditionHost` are the same answer wherever they are asked. Asking the
-conductor's host reports on the simulator's host too.
+This one covers the whole account from a single host. A beamline's
+`~/.config/systemd/user` is one NFS directory mounted by every machine in
+that account, so `is-enabled` and each unit's `ConditionHost` are the
+same answer wherever they are asked. Asking the conductor's host reports
+on the simulator's host too.
 
 ## What it cannot check
 
@@ -123,6 +144,7 @@ if str(Path(__file__).parent) not in sys.path:
 
 from descriptor import (
     DescriptorError,
+    ProcedureEntry,
     RunStep,
     load_operations,
     load_procedures,
@@ -567,6 +589,7 @@ def check(
     report.problems.extend(arming(report.units))
     for engine in report.engines:
         report.problems.extend(prefix_outside_station(engine))
+        report.problems.extend(simulator_in_station(engine, report.simulated))
 
     writable = _WRITABLE.search(config)
     fence = listed(writable.group(1)) if writable else []
@@ -575,6 +598,7 @@ def check(
     for procedure in register.procedures:
         if not procedure.confirmed:
             continue
+        report.problems.extend(run_by_no_table(procedure, report.engines))
         for step in procedure.steps:
             if isinstance(step, RunStep):
                 runs_it = next(
@@ -624,9 +648,10 @@ def claimed_elsewhere(name: str, step: RunStep, engine: Engine | None) -> list[s
 
     Three kinds of step are skipped rather than measured. One that drives
     no device works at another facility and declares no scopes. One that
-    no table here runs is never offered to this conductor. One run by an
-    engine a profile builds has no station the conductor compares it
-    with, so a disagreement reported here would be one nothing acts on.
+    no table here runs has no station to be measured against, and
+    `run_by_no_table` reports its procedure instead. One run by an engine
+    a profile builds has no station the conductor compares it with, so a
+    disagreement reported here would be one nothing acts on.
     """
     if step.drives_no_device or engine is None or engine.profile:
         return []
@@ -677,6 +702,85 @@ def prefix_outside_station(engine: Engine) -> list[str]:
     ]
 
 
+def simulator_in_station(engine: Engine, simulated: str) -> list[str]:
+    """A station list naming this account's simulator beside the station the table drives.
+
+    The one hole the station rule leaves, and the conductor cannot see it,
+    because only this reads the simulator's unit. The list replaces the
+    station the prefix gives, so an entry under the simulator's namespace
+    tells the comparison that the simulator and the station are one place,
+    and a procedure written for the simulator passes it and drives the
+    station's prefix. The rule that a list must hold its prefix does not
+    catch it, because the station's own entry holds the prefix.
+
+    The simulator's namespace is read off its prefix the way the conductor
+    reads a station off a prefix when a table names no list, so any entry
+    under it counts, the namespace itself or a narrower one. A table whose
+    own prefix is under it is a conductor pointed at its simulator on
+    purpose, whose station is meant to be the simulator, and is left alone.
+
+    The opposite mixture, a simulator's table naming a station's namespace,
+    is not reported. The probe reads only the scan simulator's prefix, and
+    the motor simulator is installed with a prefix of its own, so a name
+    outside the scan simulator's namespace is no evidence of a station.
+    """
+    if not simulated or not engine.prefix or not engine.station:
+        return []
+    namespace = _namespace(simulated)
+    if engine.prefix.startswith(namespace):
+        return []
+    reached = [entry for entry in engine.station if entry.startswith(namespace)]
+    if not reached:
+        return []
+    return [
+        f"the run table for {list(engine.routines)} drives {engine.prefix!r} and names the "
+        f"station {list(engine.station)}, which reaches into {namespace!r}, the namespace "
+        f"this account's simulator serves {simulated!r} under. The conductor then compares "
+        "claims as though the two were one place, so a procedure written for the simulator "
+        f"passes and drives {engine.prefix!r}. Take {reached} out of the station"
+    ]
+
+
+def run_by_no_table(procedure: ProcedureEntry, engines: list[Engine]) -> list[str]:
+    """A confirmed procedure citing an operation that no run table here runs.
+
+    A conductor asks the keeper for work by the routines it runs, every
+    run table's together, and the keeper answers only with an execution
+    whose every routine is among them. An execution's routines are the
+    operations its run steps cite, so one operation no table names keeps
+    the whole procedure from this conductor, however many of its steps
+    would run. That is why the procedure is reported rather than the step,
+    and each missing operation is named once however many steps cite it.
+
+    A conductor from before that narrowing asked for everything at its
+    beamline, took the execution, and declined the step. The beamline
+    cannot run the procedure either way, so the message names both, for
+    the reason `claimed_elsewhere` gives.
+
+    A step that drives no device counts like any other. It has no station
+    to agree with, and it still needs an engine to run it.
+    """
+    runs = {routine for engine in engines for routine in engine.routines}
+    missing = sorted(
+        {
+            step.operation
+            for step in procedure.steps
+            if isinstance(step, RunStep) and step.operation not in runs
+        }
+    )
+    if not missing:
+        return []
+    return [
+        f"{procedure.name!r} is confirmed and runs {missing}, which no run table here names "
+        "among its routines, so this conductor cannot run it. A conductor that asks the "
+        "keeper for work by its routines is never offered a dispatch of it, which waits at "
+        "Dispatched; "
+        f"one that does not ask that way takes it and declines the step. Add {missing} to a "
+        "run table's routines if this conductor is meant to run the procedure, and correct "
+        "the register if it is not"
+    ]
+
+
 def _station(engine: Engine) -> tuple[str, ...]:
     """The namespaces a claim run on this engine may name, read as the conductor reads them.
 
@@ -690,8 +794,13 @@ def _station(engine: Engine) -> tuple[str, ...]:
     """
     if engine.station:
         return engine.station
-    head, separator, _ = engine.prefix.partition(":")
-    return (head + separator if separator else engine.prefix,)
+    return (_namespace(engine.prefix),)
+
+
+def _namespace(prefix: str) -> str:
+    """A prefix up to and including its first separator, or the whole of it without one."""
+    head, separator, _ = prefix.partition(":")
+    return head + separator if separator else prefix
 
 
 def main(argv: list[str] | None = None) -> int:

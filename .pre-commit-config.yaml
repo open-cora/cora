@@ -24,11 +24,16 @@ repos:
       # on every commit. A `files:` pattern that matches nothing is
       # indistinguishable from a clean tree, so renaming an app directory
       # means editing this line in the same commit.
+      #
+      # The alternatives after the apps are the tree's own directories, the
+      # ones TREE_STYLED in the root Makefile names.
+      # tests/test_every_tree_directory_is_in_the_tree_lane.py holds this
+      # pattern, the tree's pyright hook and its test hook to that list.
       - id: ruff-check
         args: [--fix]
-        files: ^(apps/(keeper|reporter|conductor|thinker)/(src|tests|typings)|tests|beamlines)/
+        files: ^(apps/(keeper|reporter|conductor|thinker)/(src|tests|typings)|tests|beamlines|tools)/
       - id: ruff-format
-        files: ^(apps/(keeper|reporter|conductor|thinker)/(src|tests|typings)|tests|beamlines)/
+        files: ^(apps/(keeper|reporter|conductor|thinker)/(src|tests|typings)|tests|beamlines|tools)/
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2
@@ -81,10 +86,10 @@ repos:
       # its own settings, so one call cannot cover another's tree.
       - id: pyright-tree
         name: pyright (the tree)
-        entry: bash -c 'uv run pyright tests beamlines'
+        entry: bash -c 'uv run pyright tests beamlines tools'
         language: system
         pass_filenames: false
-        files: ^(tests|beamlines)/.+\.py$
+        files: ^(tests|beamlines|tools)/.+\.py$
 
       - id: tree-tests
         name: cross-cutting rules and beamline descriptors
@@ -93,7 +98,7 @@ repos:
         pass_filenames: false
         # Prose too: these rules read the root pages, the CORA site and the
         # beamline prose, so a change to any of them is what has to re-run them.
-        files: ^(tests|beamlines|docs)/.+|^[A-Z]+\.(md|cff)$
+        files: ^(tests|beamlines|tools|docs)/.+|^[A-Z]+\.(md|cff)$
 
       # Tach: declarative dependency contract. Config at apps/keeper/tach.toml.
       - id: tach-check
