@@ -59,7 +59,10 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], IdempotentHandler]) -> N
             "pursuit is checked against these, and none of them can be widened "
             "afterwards. Places and compute places may be left empty, which "
             "authorizes none: a round whose runs name a place the pursuit does "
-            "not list is refused. At least one budget dimension is required."
+            "not list is refused. At least one budget dimension is required. "
+            "Starting one opens no round: nothing turns until its first round is "
+            "opened with open_pursuit_round, naming the execution the loop starts "
+            "from, and choosing that execution is the starter's call."
         ),
     )
     async def start_pursuit_tool(  # pyright: ignore[reportUnusedFunction]

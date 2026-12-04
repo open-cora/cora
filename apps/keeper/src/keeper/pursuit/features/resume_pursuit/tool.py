@@ -54,7 +54,10 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             "person. Nothing about the authorization changes: the goal, "
             "beamline, scopes, places and budget are what they were. Refused "
             "if the "
-            "pursuit is already running or has stopped."
+            "pursuit is already running or has stopped. It turns again once "
+            "its next round is opened with open_pursuit_round, naming the "
+            "execution to go on from, because the round that held it "
+            "dispatched nothing to follow."
         ),
     )
     async def resume_pursuit_tool(  # pyright: ignore[reportUnusedFunction]

@@ -103,6 +103,8 @@ Rounds are numbered from zero in the order the pursuit opened them, the way an e
 
 The execution a round observed does a second job. A pursuit refuses to open a second round about an execution it has already asked about, which makes opening one safe to retry and is most of the reason nothing has to claim a pursuit.
 
+**Which execution a round observes is the caller's to name.** Of the execution a round names, the record checks only that it exists and that the pursuit has not asked about it already, and it holds no view on which it should be. The loop this context describes has each round observe the work the round before it dispatched, which is what a driver is there to notice. The first round has no such work to follow, so opening it is the act that sets a pursuit going, and naming its execution is for whoever started the pursuit, the way the goal and the scopes are. A resumed pursuit is in the same position, because the round that held it dispatched nothing. Until somebody opens that round with `open_pursuit_round`, a running pursuit does nothing.
+
 ## Four outcomes, and why two of them hold
 
 A thinker reaches one of four conclusions, and the inquiry already holds which. So closing a round is not four requests. It is one request to read an answer and apply it, and a caller that could name the outcome would be able to make a pursuit act on an answer nobody gave.

@@ -15,9 +15,11 @@ from conductor.turning import (
     Idled,
     Opened,
     Pursuit,
+    Rejected,
     Round,
     Settled,
     Waited,
+    Watched,
     turn_once,
 )
 
@@ -26,21 +28,21 @@ from conductor.turning import (
 class _Record:
     """A pursuit record that answers from what it was handed."""
 
-    ended_executions: tuple[str, ...] = ()
+    ended_executions: frozenset[str] = frozenset()
     answers: frozenset[str] = frozenset()
     closes_as: Closed = field(default_factory=lambda: Closed(outcome="Advanced"))
     refuses_open: bool = False
 
     opened: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     closed: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
-    asked_ended_for: list[str] = field(default_factory=list[str])
+    asked_ended_about: list[str] = field(default_factory=list[str])
 
     def pursuits(self) -> list[Pursuit]:
         return []
 
-    def ended(self, beamline: str) -> tuple[str, ...]:
-        self.asked_ended_for.append(beamline)
-        return self.ended_executions
+    def ended(self, execution_id: str) -> bool:
+        self.asked_ended_about.append(execution_id)
+        return execution_id in self.ended_executions
 
     def answered(self, inquiry_id: str) -> bool:
         return inquiry_id in self.answers
@@ -56,50 +58,123 @@ class _Record:
         return self.closes_as
 
 
-def _pursuit(*rounds: Round, beamline: str = "19-bm") -> Pursuit:
-    return Pursuit(pursuit_id="p1", beamline=beamline, rounds=rounds)
+def _pursuit(*rounds: Round) -> Pursuit:
+    return Pursuit(pursuit_id="p1", rounds=rounds)
 
 
-def test_a_pursuit_with_no_rounds_asks_about_the_oldest_ended_execution() -> None:
-    record = _Record(ended_executions=("older", "newer"))
+def _advanced(index: int, observed: str, dispatched: str) -> Round:
+    return Round(
+        index=index,
+        execution_id=observed,
+        inquiry_id=f"i{index}",
+        outcome="Advanced",
+        dispatched_id=dispatched,
+    )
+
+
+def test_a_pursuit_with_no_rounds_asks_about_nothing_whatever_has_ended() -> None:
+    """The first observation is the starter's to name. An execution that
+    ended at the beamline before or after the pursuit began is somebody
+    else's work, and asking about it would be choosing what the
+    authorization acts on first."""
+    record = _Record(ended_executions=frozenset({"older", "newer"}))
 
     turn = turn_once(record, _pursuit())
 
-    assert turn == Opened(pursuit_id="p1", execution_id="older", inquiry_id="inquiry-for-older")
-    assert record.opened == [("p1", "older")]
+    assert turn == Idled(pursuit_id="p1")
+    assert record.opened == []
+    assert record.asked_ended_about == []
 
 
-def test_a_pursuit_asks_at_its_own_beamline_and_no_other() -> None:
-    record = _Record(ended_executions=("e1",))
+def test_an_advanced_round_whose_dispatch_has_ended_opens_a_round_on_that_dispatch() -> None:
+    record = _Record(ended_executions=frozenset({"d1"}))
 
-    turn_once(record, _pursuit(beamline="7-bm"))
+    turn = turn_once(record, _pursuit(_advanced(0, observed="seed", dispatched="d1")))
 
-    assert record.asked_ended_for == ["7-bm"]
+    assert turn == Opened(pursuit_id="p1", execution_id="d1", inquiry_id="inquiry-for-d1")
+    assert record.opened == [("p1", "d1")]
 
 
-def test_an_execution_a_pursuit_already_observed_is_not_asked_about_again() -> None:
-    record = _Record(ended_executions=("seen", "fresh"))
-    already = Round(index=0, execution_id="seen", inquiry_id="i0", outcome="Advanced")
+def test_an_advanced_round_whose_dispatch_has_not_ended_is_watched_and_opens_nothing() -> None:
+    record = _Record()
 
-    turn = turn_once(record, _pursuit(already))
+    turn = turn_once(record, _pursuit(_advanced(0, observed="seed", dispatched="d1")))
+
+    assert turn == Watched(pursuit_id="p1", execution_id="d1")
+    assert record.opened == []
+
+
+def test_whether_work_has_ended_is_asked_only_of_the_execution_the_pursuit_dispatched() -> None:
+    record = _Record(ended_executions=frozenset({"d1"}))
+
+    turn_once(record, _pursuit(_advanced(0, observed="seed", dispatched="d1")))
+
+    assert record.asked_ended_about == ["d1"]
+
+
+def test_an_ended_execution_the_pursuit_did_not_dispatch_is_never_asked_about() -> None:
+    """A person's scan, another pursuit's work, or anything from before the
+    pursuit began. Asking about one would start a second line of work
+    inside this pursuit that never rejoins the first."""
+    record = _Record(ended_executions=frozenset({"someone-elses", "from-last-month"}))
+
+    turn = turn_once(record, _pursuit(_advanced(0, observed="seed", dispatched="d1")))
+
+    assert turn == Watched(pursuit_id="p1", execution_id="d1")
+    assert record.opened == []
+
+
+def test_the_dispatch_asked_about_is_the_latest_rounds_and_not_an_earlier_ones() -> None:
+    record = _Record(ended_executions=frozenset({"d1", "d2"}))
+    rounds = (
+        _advanced(0, observed="seed", dispatched="d1"),
+        _advanced(1, observed="d1", dispatched="d2"),
+    )
+
+    turn = turn_once(record, _pursuit(*rounds))
 
     assert isinstance(turn, Opened)
-    assert turn.execution_id == "fresh"
+    assert turn.execution_id == "d2"
 
 
-def test_every_ended_execution_already_observed_leaves_the_pass_idle() -> None:
-    record = _Record(ended_executions=("seen",))
-    already = Round(index=0, execution_id="seen", inquiry_id="i0", outcome="Advanced")
+def test_the_latest_round_is_found_by_its_index_and_not_its_place_in_the_list() -> None:
+    record = _Record(ended_executions=frozenset({"d1", "d2"}))
+    rounds = (
+        _advanced(1, observed="d1", dispatched="d2"),
+        _advanced(0, observed="seed", dispatched="d1"),
+    )
 
-    turn = turn_once(record, _pursuit(already))
+    turn = turn_once(record, _pursuit(*rounds))
+
+    assert isinstance(turn, Opened)
+    assert turn.execution_id == "d2"
+
+
+def test_a_resumed_pursuit_whose_latest_round_did_not_advance_asks_about_nothing() -> None:
+    record = _Record(ended_executions=frozenset({"d1", "since-the-hold"}))
+    rounds = (
+        _advanced(0, observed="seed", dispatched="d1"),
+        Round(index=1, execution_id="d1", inquiry_id="i1", outcome="Stalled"),
+    )
+
+    turn = turn_once(record, _pursuit(*rounds))
 
     assert turn == Idled(pursuit_id="p1")
     assert record.opened == []
 
 
+def test_an_open_the_record_refuses_is_reported_and_nothing_else_is_tried() -> None:
+    record = _Record(ended_executions=frozenset({"d1", "someone-elses"}), refuses_open=True)
+
+    turn = turn_once(record, _pursuit(_advanced(0, observed="seed", dispatched="d1")))
+
+    assert turn == Rejected(pursuit_id="p1", execution_id="d1")
+    assert record.opened == [("p1", "d1")]
+
+
 def test_an_open_round_whose_inquiry_is_unanswered_waits_and_opens_nothing() -> None:
-    record = _Record(ended_executions=("fresh",))
-    waiting = Round(index=0, execution_id="seen", inquiry_id="i0")
+    record = _Record(ended_executions=frozenset({"d1"}))
+    waiting = Round(index=0, execution_id="seed", inquiry_id="i0")
 
     turn = turn_once(record, _pursuit(waiting))
 
@@ -110,11 +185,11 @@ def test_an_open_round_whose_inquiry_is_unanswered_waits_and_opens_nothing() -> 
 
 def test_an_open_round_whose_inquiry_is_answered_is_closed_rather_than_added_to() -> None:
     record = _Record(
-        ended_executions=("fresh",),
+        ended_executions=frozenset({"d1"}),
         answers=frozenset({"i0"}),
         closes_as=Closed(outcome="Advanced", dispatched_id="x9"),
     )
-    waiting = Round(index=0, execution_id="seen", inquiry_id="i0")
+    waiting = Round(index=0, execution_id="seed", inquiry_id="i0")
 
     turn = turn_once(record, _pursuit(waiting))
 
@@ -140,23 +215,8 @@ def test_the_round_closed_is_the_open_one_and_not_the_last_one() -> None:
 
 def test_a_close_that_stops_the_pursuit_is_reported_with_its_outcome() -> None:
     record = _Record(answers=frozenset({"i0"}), closes_as=Closed(outcome="Completed"))
-    waiting = Round(index=0, execution_id="seen", inquiry_id="i0")
+    waiting = Round(index=0, execution_id="seed", inquiry_id="i0")
 
     turn = turn_once(record, _pursuit(waiting))
 
     assert turn == Settled(pursuit_id="p1", index=0, outcome="Completed", dispatched_id=None)
-
-
-def test_an_open_the_record_refuses_moves_on_to_the_next_execution() -> None:
-    record = _Record(ended_executions=("raced", "mine"), refuses_open=True)
-
-    turn = turn_once(record, _pursuit())
-
-    assert turn == Idled(pursuit_id="p1")
-    assert record.opened == [("p1", "raced"), ("p1", "mine")]
-
-
-def test_a_pursuit_with_no_ended_executions_at_all_is_idle() -> None:
-    record = _Record()
-
-    assert turn_once(record, _pursuit()) == Idled(pursuit_id="p1")

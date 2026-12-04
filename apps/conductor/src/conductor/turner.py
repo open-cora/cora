@@ -17,8 +17,15 @@ a change to this file alone.
 ## What a pass is
 
 Every pursuit the record will show it, each moved on by at most one step.
-A pass that finds nothing to do is the normal case and costs one listing
-plus one read per running pursuit.
+A pass that finds nothing to do is the normal case and costs one listing,
+one read per running pursuit, and one more for each pursuit waiting on a
+thinker or on the work it dispatched.
+
+A pursuit that did not move is still reported, with what it is waiting
+on. A loop that has stalled reads the same from outside as one that is
+working, and two of the ways one stalls say nothing anywhere else: work it
+dispatched that never ends, and a pursuit nobody has opened a round for,
+which nothing here will open one for.
 
 Nothing is remembered between passes. A pursuit carries its own rounds
 now, so where the loop got to is read rather than recalled, which is what
@@ -59,7 +66,7 @@ import httpx
 
 from conductor.adapters.http_turning import HttpTurning
 from conductor.config import ConfigError, TurnerConfig, load_turner
-from conductor.turning import Idled, Opened, Settled, Waited, turn_once
+from conductor.turning import Idled, Opened, Rejected, Settled, Waited, Watched, turn_once
 
 if TYPE_CHECKING:
     from conductor.turning import Turn, Turning
@@ -87,8 +94,12 @@ def _report(turn: Turn) -> None:
             _say(f"closed round {index} of pursuit {pursuit} as {outcome}{became}")
         case Waited(pursuit_id=pursuit, inquiry_id=inquiry):
             _say(f"pursuit {pursuit} is waiting on inquiry {inquiry}")
-        case Idled():
-            pass
+        case Watched(pursuit_id=pursuit, execution_id=execution):
+            _say(f"pursuit {pursuit} is waiting on execution {execution}, which it dispatched")
+        case Idled(pursuit_id=pursuit):
+            _say(f"pursuit {pursuit} has nothing to ask about until somebody opens a round")
+        case Rejected(pursuit_id=pursuit, execution_id=execution):
+            _say(f"pursuit {pursuit} was refused a round about {execution}")
 
 
 def turn_every(turning: Turning) -> int:
@@ -101,7 +112,7 @@ def turn_every(turning: Turning) -> int:
             _say(f"pursuit {pursuit.pursuit_id} refused: {refused}")
             continue
         _report(turn)
-        if not isinstance(turn, Idled | Waited):
+        if isinstance(turn, Opened | Settled):
             moved += 1
     return moved
 
