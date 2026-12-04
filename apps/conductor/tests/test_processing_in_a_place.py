@@ -243,6 +243,31 @@ def test_an_output_that_could_leave_its_place_is_refused(output: str) -> None:
     assert service.submitted == []
 
 
+def test_a_folder_input_and_an_output_beside_it_reach_the_compute_side_as_folders() -> None:
+    """The two names share a prefix, which a comparison of strings alone would call nested."""
+    service = _Service()
+
+    _processor(service).run(PROCESS, _step(input="runs/e1/", output="runs/e1_rec/"), None)
+
+    assert service.submitted[0].source_path == "/srv/alcf/cora/runs/e1/"
+    assert service.submitted[0].output_path == "/srv/alcf/cora/runs/e1_rec/"
+
+
+@pytest.mark.parametrize(
+    ("folder", "output"),
+    [("runs/e1/", "runs/e1/"), ("runs/e1/", "runs/e1/rec/"), ("runs/e1/rec/", "runs/e1/")],
+)
+def test_an_output_folder_that_is_holds_or_sits_inside_the_input_folder_is_refused(
+    folder: str, output: str
+) -> None:
+    service = _Service()
+
+    with pytest.raises(ProcessRefusedError, match="one holds the other"):
+        _processor(service).run(PROCESS, _step(input=folder, output=output), None)
+
+    assert service.submitted == []
+
+
 PATHS = [
     "scan_0006.h5",
     "Monet/2026-2/scan_0006.h5",

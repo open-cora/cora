@@ -82,6 +82,16 @@ has the old path put back and the step refused, so a scan never starts
 without somewhere to write. A server with no `places` refuses every step
 that names one.
 
+**What a process step reads** is a file or a folder in the place it names.
+A folder is how a plan names a scan's data before the scan has named its
+file, so it ends in a slash and has to hold exactly one data file: a name
+ending in `.h5` directly inside it, with subfolders, dot files and every
+other name passed over. Only the compute host can see inside the folder,
+so it is counted there before anything runs, and a step whose folder holds
+none or several ends broken, its record naming what was found. The output
+folder goes beside the input folder: one that is the input folder, holds it
+or sits inside it is turned down before anything is submitted.
+
 **What a scan step may claim** is bounded by the station its server
 belongs to. Before a step takes its claim, every name it claims is compared
 with that station, and a step reaching outside it is declined with nothing

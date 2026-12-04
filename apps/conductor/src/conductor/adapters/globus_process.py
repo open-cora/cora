@@ -20,6 +20,17 @@ the input is the same path a move put there and the output has a location
 in the same place, which is what lets whatever watches the work record
 the result.
 
+The input is a file, or a folder ending in a slash that holds exactly one
+data file. A plan names every path before its first step runs, and a
+scan's file is named only while the scan runs, so a plan can name the
+folder a scan lands in and not the file. Which file a folder holds is for
+the compute host to say, since this process cannot read that host's disk,
+so a folder is handed over as a folder and the deployment refuses one
+holding none or several. An output folder may not be the input folder,
+sit inside it or hold it: what a move landed stays what was moved, and a
+second run never finds the first one's output among its input. That much
+is decided from the paths alone, before anything is submitted.
+
 A configuration is a name for a set of settings, held by the deployment,
 so a hundred runs with one setup repeat nothing. An override can only
 change a setting the configuration holds, which catches a misspelt
@@ -119,7 +130,8 @@ OVERRIDE: Final = "override"
 `override` is optional and is a table of settings, so the operation's own
 contract stays these five however many settings a configuration holds.
 The output names a folder and ends in a slash, because a run writes more
-than one file and a log beside them.
+than one file and a log beside them. The input names a file, or a folder
+ending in a slash that holds the one data file a run reads.
 """
 
 _NAME: Final = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -157,7 +169,8 @@ class UnknownRoutineError(ComputeError, RoutineNotRunHereError):
 
 class ProcessRefusedError(ComputeError):
     """A process step this engine will not submit: an unknown configuration or
-    place, a path that could leave its place, or an override of a setting the
+    place, a path that could leave its place, an output folder that is, holds
+    or sits inside the input folder, or an override of a setting the
     configuration does not hold. Refused before anything reaches the far side.
     """
 
@@ -211,7 +224,11 @@ class Computing(Protocol):
         """Start processing this into that folder, and say what the far side calls the work.
 
         Both paths are on the compute host. The output is a folder, because
-        a run writes more than one file and a log beside them.
+        a run writes more than one file and a log beside them. A source
+        ending in a slash is a folder too, holding the one data file to
+        process: only the compute host can see what is in it, so finding
+        that file is the deployment's work, and so is refusing a folder
+        holding none or several before anything runs.
         """
         ...
 
@@ -257,11 +274,17 @@ class GlobusProcess:
 
         settings = self._settings_for(parameters)
         root = self._root_of(parameters.get(AT))
-        source, _ = _within(parameters.get(INPUT), INPUT)
+        source, reads_a_folder = _within(parameters.get(INPUT), INPUT)
         output, folder = _within(parameters.get(OUTPUT), OUTPUT)
         if not folder:
             raise ProcessRefusedError(
                 f"{output!r} is not a folder; a process {OUTPUT!r} ends in a slash"
+            )
+        if reads_a_folder and (output.startswith(source) or source.startswith(output)):
+            raise ProcessRefusedError(
+                f"the {OUTPUT!r} {output!r} and the {INPUT!r} {source!r} are one folder or one "
+                "holds the other; a process writes beside the folder it reads, so what a move "
+                "landed stays what was moved"
             )
         reference = self.computes.submit(
             source_path=f"{root}/{source}",
