@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
 BASE = "http://keeper.test"
 MOVE_OPERATION, PROCESS_OPERATION, SCAN_OPERATION = uuid4(), uuid4(), uuid4()
+COLLECT_OPERATION = uuid4()
 COMPLETED, ABORTED, FAILED = (
     "ExecutionStepEngineCompleted",
     "ExecutionStepEngineAborted",
@@ -180,12 +181,14 @@ def _procedure(keeper: _Keeper, **runs: tuple[UUID, dict[str, str]]) -> dict[str
     keeper.reads[f"/operations/{MOVE_OPERATION}"] = {"name": "move"}
     keeper.reads[f"/operations/{PROCESS_OPERATION}"] = {"name": "process"}
     keeper.reads[f"/operations/{SCAN_OPERATION}"] = {"name": "tomography_scan"}
+    keeper.reads[f"/operations/{COLLECT_OPERATION}"] = {"name": "collect"}
     return {"procedure": procedure, **steps}
 
 
 A_MOVE = (MOVE_OPERATION, {"path": "results/a.h5/", "from": "alcf", "to": "19-bm"})
 A_PROCESS = (PROCESS_OPERATION, {"config": "c", "at": "alcf", "output": "analysis/a_rec/"})
 A_SCAN = (SCAN_OPERATION, {"path": "x"})
+A_COLLECT = (COLLECT_OPERATION, {"config": "fly-360", "at": "19-bm", "output": "runs/p7/"})
 
 
 def test_a_handed_off_step_is_owed_an_account_until_its_run_is_given_an_ending() -> None:
@@ -339,6 +342,20 @@ def test_a_finished_process_is_found_with_the_place_and_folder_it_wrote() -> Non
     assert [(o.step_id, o.place, o.path) for o in finished.outputs] == [
         (run.steps[0], "alcf", "analysis/a_rec/")
     ]
+
+
+def test_a_finished_collect_is_found_with_its_place_and_folder_and_not_as_a_process() -> None:
+    keeper = _Keeper()
+    steps = _procedure(keeper, collect=A_COLLECT, process=A_PROCESS)
+    run = keeper.dispatch(steps["collect"], steps["process"], procedure=steps["procedure"])
+    run.done(0).done(1).ended()
+
+    finished = _tracking(keeper).finished()
+
+    assert [(c.step_id, c.place, c.path) for c in finished.collects] == [
+        (run.steps[0], "19-bm", "runs/p7/")
+    ]
+    assert [o.step_id for o in finished.outputs] == [run.steps[1]]
 
 
 def test_finished_work_is_found_while_parked_not_while_driven_and_again_once_ended() -> None:

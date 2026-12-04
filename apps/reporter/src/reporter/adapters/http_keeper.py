@@ -19,13 +19,15 @@ than either of them.
 
 Two more classes ask the record rather than tell it. `HttpTracking`
 follows the keeper's log for which handed-off work is still owed an
-ending and which moves and processes finished, and `HttpPlacing` asks
-custody which datasets sit under a path, records where each one a move
-carried arrived, and records the dataset a process wrote:
+ending and which collects, moves and processes finished, and
+`HttpPlacing` asks custody which datasets sit under a path and what was
+filed against a step, records where a scan landed and where each dataset
+a move carried arrived, and records the dataset a process wrote:
 
     GET  /events?after=&limit=                       what the log says next
     GET  /datasets?address_scheme=&address_prefix=   which sit under a path
-    POST /datasets/{id}/addresses                     and where one arrived
+    GET  /datasets?step_id=                          what a step filed
+    POST /datasets/{id}/addresses                     where one landed or arrived
     POST /datasets                                    and what a process wrote
 
 `POST /operations` was already deliberately absent and stays absent for a
@@ -96,6 +98,7 @@ from uuid import UUID
 
 from reporter.placing import (
     AT,
+    COLLECT,
     FROM,
     MOVE,
     OUTPUT,
@@ -103,6 +106,7 @@ from reporter.placing import (
     PLACE_SCHEME,
     PROCESS,
     TO,
+    Collect,
     Finished,
     Move,
     Output,
@@ -261,8 +265,9 @@ no longer writes reads nothing, and says nothing.
 PLACING_WINDOW: Final = 50
 """How far back the arrivals pass looks: the newest this many ended executions, and parked.
 
-A bound on repeated work rather than on what is seen. Every finished move
-and process in the window is offered to custody again on every pass,
+A bound on repeated work rather than on what is seen. Every finished
+collect, move and process in the window is offered to custody again on
+every pass,
 which costs a custody read each and is answered as already recorded, and
 that repetition is what finds a move whose data was filed only after it
 finished. Without a bound the cost would grow with the facility's whole
@@ -373,20 +378,22 @@ class HttpTracking:
         ]
 
     def finished(self) -> Finished:
-        """Every move and process that finished well in the newest ended and parked executions.
+        """Every collect, move and process that finished well in the newest ended and parked ones.
 
         Finished well by either account: done while the walk waited, or
         handed off and later completed. `PLACING_WINDOW` says why only the
-        newest.
+        newest executions.
         """
         self.catch_up()
         moves: list[Move] = []
         outputs: list[Output] = []
+        collects: list[Collect] = []
         for followed in self._recent():
-            found_moves, found_outputs = self._finished_in(followed)
-            moves.extend(found_moves)
-            outputs.extend(found_outputs)
-        return Finished(moves=tuple(moves), outputs=tuple(outputs))
+            found = self._finished_in(followed)
+            moves.extend(found.moves)
+            outputs.extend(found.outputs)
+            collects.extend(found.collects)
+        return Finished(moves=tuple(moves), outputs=tuple(outputs), collects=tuple(collects))
 
     def _recent(self) -> list[_Followed]:
         """The newest ended executions, then the newest parked ones, each as far as the window.
@@ -439,7 +446,7 @@ class HttpTracking:
         elif kind == ENDED:
             followed.parked, followed.ended = False, True
 
-    def _finished_in(self, followed: _Followed) -> tuple[list[Move], list[Output]]:
+    def _finished_in(self, followed: _Followed) -> Finished:
         finished = [
             (step_id, procedure_step_id)
             for step_id, procedure_step_id in followed.steps
@@ -447,10 +454,11 @@ class HttpTracking:
             or (step_id in followed.handed_off and followed.endings.get(step_id) == COMPLETED)
         ]
         if not finished:
-            return [], []
+            return Finished(moves=(), outputs=())
         runs = self._runs_of(followed.procedure_id)
         moves: list[Move] = []
         outputs: list[Output] = []
+        collects: list[Collect] = []
         for step_id, procedure_step_id in finished:
             run = runs.get(procedure_step_id)
             if run is None:
@@ -465,11 +473,14 @@ class HttpTracking:
                     and isinstance(destination, str)
                 ):
                     moves.append(Move(followed.execution_id, step_id, path, origin, destination))
-            elif operation == PROCESS:
+            elif operation in (PROCESS, COLLECT):
                 place, path = parameters.get(AT), parameters.get(OUTPUT)
                 if isinstance(place, str) and isinstance(path, str):
-                    outputs.append(Output(followed.execution_id, step_id, place, path))
-        return moves, outputs
+                    if operation == PROCESS:
+                        outputs.append(Output(followed.execution_id, step_id, place, path))
+                    else:
+                        collects.append(Collect(followed.execution_id, step_id, place, path))
+        return Finished(moves=tuple(moves), outputs=tuple(outputs), collects=tuple(collects))
 
     def _runs_of(self, procedure_id: str) -> dict[str, Mapping[str, Any]]:
         """A procedure's run steps by id, read once because a procedure never changes."""
@@ -520,7 +531,7 @@ def arrival_key_for(step_id: UUID, dataset_id: UUID, held_at: str) -> str:
 
 
 class HttpPlacing:
-    """Asks custody which datasets sit under a path, and records where one arrived.
+    """Asks custody what sits under a path or was filed against a step, and records where data is.
 
     It reads and writes, so it is handed both client shapes rather than
     one widened to carry both: the split between reading and writing this
@@ -608,6 +619,32 @@ class HttpPlacing:
             occurred_at=None,
         )
 
+    def filed(self, step_id: UUID) -> list[tuple[UUID, tuple[tuple[str, str], ...]]]:
+        """Every dataset filed against one step, with every address each holds, page by page."""
+        found: list[tuple[UUID, tuple[tuple[str, str], ...]]] = []
+        cursor: str | None = None
+        while True:
+            params = {"step_id": str(step_id), "limit": str(self._page)}
+            if cursor is not None:
+                params["cursor"] = cursor
+            page = _read_json(self._querying, self._base_url, self._token, "/datasets", params)
+            for item in page["items"]:
+                refs: list[Mapping[str, Any]] = item.get("external_refs") or []
+                addresses = tuple((str(ref["scheme"]), str(ref["value"])) for ref in refs)
+                found.append((UUID(str(item["dataset_id"])), addresses))
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return found
+
+    def placed(self, dataset_id: UUID, held_at: str) -> bool:
+        """Record the place address a collect's scan landed at, with no copy behind it.
+
+        The request a feed sends when its own places give a filed scan a
+        place address, under the same `place_key_for`, so a scan placed by
+        both is one address whichever of them asked first.
+        """
+        return _place(self._http, self._base_url, self._token, dataset_id, held_at)
+
 
 class HttpReporting:
     """Tells the keeper what an engine did to one step's run."""
@@ -688,26 +725,31 @@ class HttpFiling:
         dataset already holding the address, which a redelivery produces,
         and is read as already recorded rather than as a fault.
         """
-        path = f"/datasets/{dataset_id}/addresses"
-        headers = {
-            "Authorization": f"Bearer {self._token}",
-            "Idempotency-Key": place_key_for(dataset_id, held_at),
-        }
-        body = {"external_ref": {"scheme": PLACE_SCHEME, "value": held_at}}
-        try:
-            response = self._http.post(f"{self._base_url}{path}", json=body, headers=headers)
-        except Exception as unreachable:
-            raise UnavailableError(f"POST {path}: {unreachable}") from unreachable
-        if response.status_code == _NO_CONTENT:
-            return True
-        if response.status_code == _CONFLICT:
-            return False
-        raise _refusal(response.status_code, response.text, method="POST", path=path)
+        return _place(self._http, self._base_url, self._token, dataset_id, held_at)
 
 
 def place_key_for(dataset_id: UUID, held_at: str) -> str:
     """The key that makes a repeated place address harmless: the dataset and the address."""
     return f"register-dataset-place:{dataset_id}:{held_at}"
+
+
+def _place(http: HttpClient, base_url: str, token: str, dataset_id: UUID, held_at: str) -> bool:
+    """One place address for a dataset already filed, and whether the dataset lacked it."""
+    path = f"/datasets/{dataset_id}/addresses"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Idempotency-Key": place_key_for(dataset_id, held_at),
+    }
+    body = {"external_ref": {"scheme": PLACE_SCHEME, "value": held_at}}
+    try:
+        response = http.post(f"{base_url}{path}", json=body, headers=headers)
+    except Exception as unreachable:
+        raise UnavailableError(f"POST {path}: {unreachable}") from unreachable
+    if response.status_code == _NO_CONTENT:
+        return True
+    if response.status_code == _CONFLICT:
+        return False
+    raise _refusal(response.status_code, response.text, method="POST", path=path)
 
 
 def _register_dataset(

@@ -7,10 +7,12 @@ declares both of `SETUP_PARAMETERS`, in
 checks the setup and locks in its revision. The TomoScan engine in
 `apps/conductor/src/conductor/adapters/tomoscan_engine.py` reads the setup's
 name by `SETUP_NAME` and places a scan by the parameters it names in
-`PLACEMENT`.
-`beamlines/seed_setups.py` says which register holds which operation's
-setups. That is one agreement in four places across three projects, and
-nothing else reads it whole.
+`PLACEMENT`. The reporter's watcher, in
+`apps/reporter/src/reporter/placing.py`, finds a finished collect by the
+operation's name and records where its scan landed by the same two
+parameters. `beamlines/seed_setups.py` says which register holds which
+operation's setups. That is one agreement in five places across three
+projects, and nothing else reads it whole.
 
 ## Why drift here is quiet
 
@@ -20,6 +22,9 @@ with every dispatch still succeeding. An engine reading another name for the
 setup would write a record called `config` and be refused by the server at
 the far end of a dispatch. A placement parameter renamed on one side would
 reach the engine as a setting and be refused there, or worse, be written.
+A watcher reading another name finds no finished collect, places no scan,
+and says nothing, and a move of the scan's folder then finds nothing to
+carry.
 
 ## Why the words are read rather than imported
 
@@ -42,6 +47,7 @@ KEEPER_RULE = (
     TREE / "apps" / "keeper" / "src" / "keeper" / "execution" / "aggregates" / "setup" / "state.py"
 )
 ENGINE = TREE / "apps" / "conductor" / "src" / "conductor" / "adapters" / "tomoscan_engine.py"
+WATCHER = TREE / "apps" / "reporter" / "src" / "reporter" / "placing.py"
 
 OPERATION = "collect"
 
@@ -98,6 +104,13 @@ def test_the_engine_places_by_exactly_the_parameters_collect_declares_beyond_a_s
     declared = set(_collect()["properties"]) - _literal(KEEPER_RULE, "SETUP_PARAMETERS")
     assert placement
     assert set(placement) == declared
+
+
+def test_the_watcher_places_a_scan_by_the_operation_and_the_parameters_the_engine_reads() -> None:
+    assert _literal(WATCHER, "COLLECT") == OPERATION
+    assert (_literal(WATCHER, "AT"), _literal(WATCHER, "OUTPUT")) == tuple(
+        _literal(ENGINE, "PLACEMENT")
+    )
 
 
 def test_every_setups_register_holds_an_operation_that_takes_a_setup() -> None:

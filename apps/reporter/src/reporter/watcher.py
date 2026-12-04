@@ -29,16 +29,17 @@ Each handover is resolved on its own. One that raises does not stop the
 pass, because the far sides are independent and a service being down is
 not a reason to stop accounting for work held by the other.
 
-## Where a finished process wrote and a finished move's data arrived
+## Where finished work left data
 
-With custody handed in, each pass also records the dataset each finished
-process wrote at its output folder, and then every dataset a finished move
-carried at the place it reached. Outputs go first, so a move that finished
-in the same pass as the process before it carries what that process wrote.
-It looks back over the newest ended and parked executions the record
-follows, and `reporter.placing` holds the rule for what counts as
-carried. Off unless asked, because it writes to custody and the
-deployment's keeper has to grant that first.
+With custody handed in, each pass also records where each finished
+collect's scan landed, the dataset each finished process wrote at its
+output folder, and then every dataset a finished move carried at the
+place it reached. Scans and outputs go first, so a move that finished in
+the same pass as the step before it carries what that step wrote. It
+looks back over the newest ended and parked executions the record
+follows, and `reporter.placing` holds the rules for where a scan landed
+and what counts as carried. Off unless asked, because it writes to
+custody and the deployment's keeper has to grant that first.
 
 ## What it does not do
 
@@ -55,14 +56,14 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from reporter.placing import record_arrivals, record_outputs
+from reporter.placing import record_arrivals, record_outputs, record_placements
 from reporter.watching import AlreadyTold, Resolved, StillGoing, UnknownWorkError, resolve
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from types import FrameType
 
-    from reporter.placing import Arrivals, Outputs, Placing
+    from reporter.placing import Arrivals, Outputs, Placements, Placing
     from reporter.seams import Reporting
     from reporter.watching import Handover, Tracking, Watching
 
@@ -122,11 +123,48 @@ def watch_once(
     return accounted, len(handovers)
 
 
-def place_once(tracking: Tracking, placing: Placing) -> tuple[Outputs, Arrivals]:
-    """One pass over finished work: what each process wrote, then where each move's data went."""
+def place_once(tracking: Tracking, placing: Placing) -> tuple[Placements, Outputs, Arrivals]:
+    """One pass over finished work: where scans landed, what processes wrote, where moves went."""
     finished = tracking.finished()
+    placements = record_placements(finished.collects, placing)
     outputs = record_outputs(finished.outputs, placing)
-    return outputs, record_arrivals(finished.moves, placing)
+    return placements, outputs, record_arrivals(finished.moves, placing)
+
+
+def _say_placements(placements: Placements, said: set[str]) -> None:
+    """Report what a pass recorded, and each collect it could not place once per process.
+
+    A collect with nothing filed against it is said because a scan that is
+    never filed is never placed either, and a later move of its folder will
+    find nothing. A first pass meeting a scan its feed has not filed yet
+    says it too, once.
+    """
+    if placements.recorded:
+        print(
+            f"recorded {placements.recorded} scans at their places over "
+            f"{placements.collects} finished collects"
+        )
+    for collect in placements.unfiled:
+        line = (
+            f"{collect.step_id}: collected into {collect.place}:{collect.path} "
+            "and custody holds nothing filed against it"
+        )
+        if line not in said:
+            said.add(line)
+            print(line)
+    for collect, where in placements.misplaced:
+        line = (
+            f"{collect.step_id}: collected into {collect.place}:{collect.path} "
+            f"and filed at {where}, which names no one file in that folder"
+        )
+        if line not in said:
+            said.add(line)
+            print(line, file=sys.stderr)
+    for collect, refused in placements.failed:
+        line = f"{collect.step_id}: scan not placed: {refused}"
+        if line not in said:
+            said.add(line)
+            print(line, file=sys.stderr)
 
 
 def _say_outputs(outputs: Outputs, said: set[str]) -> None:
@@ -201,7 +239,7 @@ def serve(
     said: set[str] = set()
     print(f"{ACCOUNTING} at {where}, asking {', '.join(asking)}")
     if placing is not None:
-        print("and recording what each finished process wrote and where moves' data arrived")
+        print("and recording where finished scans landed, what processes wrote and moves carried")
     while not stopping[0]:
         try:
             accounted, asked = watch_once(tracking, watching, reporting)
@@ -212,10 +250,11 @@ def serve(
                 print(f"asked after {asked}, accounted for {accounted}")
         if placing is not None:
             try:
-                outputs, arrivals = place_once(tracking, placing)
+                placements, outputs, arrivals = place_once(tracking, placing)
             except Exception as placing_failed:
                 print(f"placing failed: {placing_failed}", file=sys.stderr)
             else:
+                _say_placements(placements, said)
                 _say_outputs(outputs, said)
                 _say_arrivals(arrivals, said)
         _wait(pause, stopping)

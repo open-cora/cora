@@ -506,9 +506,10 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
         "--arrivals",
         action="store_true",
         help=(
-            "with --watch: also record, in custody, what each finished process wrote and "
-            "where each finished move's data arrived. Needs the keeper to grant this "
-            "principal registering a dataset and recording an address."
+            "with --watch: also record, in custody, where each finished collect's scan "
+            "landed, what each finished process wrote and where each finished move's data "
+            "arrived. Needs the keeper to grant this principal reading datasets, registering "
+            "one and recording an address."
         ),
     )
 

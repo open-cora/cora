@@ -1,4 +1,4 @@
-"""Where a move's data arrived, and where a process wrote, recorded in custody.
+"""Where a scan landed, where a move's data arrived, and where a process wrote, in custody.
 
 A move takes whatever sits at one location, a place and a path inside it,
 and makes it exist at the same path in another place. The record holds
@@ -39,6 +39,22 @@ A process is checked against custody before it is recorded, because
 registering a dataset is not refused the way recording a second address
 is, and every pass meets the same finished processes again. An output
 whose address custody already holds is counted as already recorded.
+
+## Where a collect's scan landed
+
+A collect names a place and a folder inside it with the same two
+parameters a process does. The scan engine writes into that folder under
+the place's root on its own host, and the server names the file. So the
+address a feed filed the scan at ends in the step's folder and a file
+name, whatever that root is, and the scan's place address is that folder
+and that name. Read this way, a scan's place comes from the plan that
+asked for it, and nothing on this host has to repeat where each place
+sits on the scan server's side.
+
+The engine's address stays beside the place address, because describing
+opens the file by it. A scan filed at an address that does not end in its
+step's folder is reported rather than placed: the engine wrote somewhere
+other than where its step asked, and guessing a place would hide that.
 
 ## Why recording twice is safe
 
@@ -85,6 +101,14 @@ A process step carries more than these, and the rest is what it was
 asked to do rather than where its result is.
 """
 
+COLLECT: Final = "collect"
+"""The operation a collect step names, which says where its scan lands with `AT` and `OUTPUT`.
+
+The folder `OUTPUT` names is where the scan engine writes. The file in it
+is named by the server, so the step alone never says the scan's full
+place address.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class Move:
@@ -108,11 +132,42 @@ class Output:
 
 
 @dataclass(frozen=True, slots=True)
+class Collect:
+    """A collect the record says finished: which step, and the place and folder it wrote."""
+
+    execution_id: UUID
+    step_id: UUID
+    place: str
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
 class Finished:
     """What the record says finished and left data somewhere, read in one pass."""
 
     moves: tuple[Move, ...]
     outputs: tuple[Output, ...]
+    collects: tuple[Collect, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Placements:
+    """What one pass over finished collects did.
+
+    `unfiled` are collects custody holds nothing filed against, which is
+    what a scan looks like before its feed has filed it, and at a beamline
+    whose feed files nothing. `misplaced` carries the collect and what its
+    scan was filed at, when none of that lies in the folder its step named.
+    `failed` carries the collect and what refused it, so one refusal does
+    not hide the rest of the pass.
+    """
+
+    collects: int
+    recorded: int
+    already: int
+    unfiled: tuple[Collect, ...]
+    misplaced: tuple[tuple[Collect, str], ...]
+    failed: tuple[tuple[Collect, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +219,19 @@ class Placing(Protocol):
 
     def produced(self, output: Output, held_at: str) -> UUID:
         """Record the dataset a process wrote at a place address, and return its id."""
+        ...
+
+    def filed(self, step_id: UUID) -> Sequence[tuple[UUID, Sequence[tuple[str, str]]]]:
+        """Every dataset filed against one step, with every address it holds as scheme and value."""
+        ...
+
+    def placed(self, dataset_id: UUID, held_at: str) -> bool:
+        """Record a filed dataset at a place address, and say whether that was news.
+
+        No copy is behind it: the file is where it was filed. False when the
+        dataset was already recorded there, which a pass meeting the same
+        collect twice does by design.
+        """
         ...
 
 
@@ -267,8 +335,80 @@ def record_outputs(outputs: Iterable[Output], placing: Placing) -> Outputs:
     return Outputs(processes=counted, recorded=recorded, already=already, failed=tuple(failed))
 
 
+def landed(collect: Collect, addresses: Iterable[tuple[str, str]]) -> str | None:
+    """The place address a collect's scan answers to, read from where it was filed.
+
+    Only absolute paths are read: an engine reports one, and a place
+    address never is one. A path answers when it names a file directly
+    inside a folder ending in the step's folder, and the place address is
+    the step's folder and that file's name. None answers
+    when no address does, when several name different files, since nothing
+    says which one the step wrote, and when the step's output is not a
+    folder or could name somewhere outside its place.
+    """
+    folder = collect.path
+    if not folder.endswith("/") or any(
+        segment in ("", ".", "..") for segment in folder[:-1].split("/")
+    ):
+        return None
+    names: set[str] = set()
+    for _, value in addresses:
+        if not value.startswith("/"):
+            continue
+        parent, _, name = value.rpartition("/")
+        if name not in ("", ".", "..") and f"{parent}/".endswith(f"/{folder}"):
+            names.add(name)
+    if len(names) != 1:
+        return None
+    return address(collect.place, f"{folder}{names.pop()}")
+
+
+def record_placements(collects: Iterable[Collect], placing: Placing) -> Placements:
+    """Record the place address of each scan a finished collect filed, unless custody holds it.
+
+    Each collect is handled on its own, for the reason `record_arrivals`
+    gives. Run first in a pass, so a move finishing in the same pass as
+    the collect before it finds the scan that collect filed. A scan already
+    holding its place address is counted without being sent again, because
+    every pass meets the same finished collects.
+    """
+    counted = recorded = already = 0
+    unfiled: list[Collect] = []
+    misplaced: list[tuple[Collect, str]] = []
+    failed: list[tuple[Collect, str]] = []
+    for collect in collects:
+        counted += 1
+        try:
+            filed = placing.filed(collect.step_id)
+            if not filed:
+                unfiled.append(collect)
+                continue
+            for dataset_id, addresses in filed:
+                held_at = landed(collect, addresses)
+                if held_at is None:
+                    where = ", ".join(f"{scheme}:{value}" for scheme, value in addresses)
+                    misplaced.append((collect, where))
+                elif (PLACE_SCHEME, held_at) in addresses or not placing.placed(
+                    dataset_id, held_at
+                ):
+                    already += 1
+                else:
+                    recorded += 1
+        except Exception as refused:
+            failed.append((collect, f"{type(refused).__name__}: {refused}"))
+    return Placements(
+        collects=counted,
+        recorded=recorded,
+        already=already,
+        unfiled=tuple(unfiled),
+        misplaced=tuple(misplaced),
+        failed=tuple(failed),
+    )
+
+
 __all__ = [
     "AT",
+    "COLLECT",
     "FROM",
     "MOVE",
     "OUTPUT",
@@ -277,14 +417,18 @@ __all__ = [
     "PROCESS",
     "TO",
     "Arrivals",
+    "Collect",
     "Finished",
     "Move",
     "Output",
     "Outputs",
+    "Placements",
     "Placing",
     "address",
     "inside",
+    "landed",
     "place_address",
     "record_arrivals",
     "record_outputs",
+    "record_placements",
 ]
