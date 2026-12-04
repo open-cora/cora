@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests._fakes import a_reading, an_ending
-from thinker.case import Case, MismatchedCaseError, Outcome, Reading, assemble
+from thinker.case import Address, Case, Dataset, MismatchedCaseError, Outcome, Reading, assemble
 
 
 def _assembled(
@@ -13,6 +13,7 @@ def _assembled(
     asked: tuple[tuple[str, dict[str, object]], ...],
     became: dict[str, Outcome | str | None],
     pinned: dict[str, dict[str, object]] | None = None,
+    produced: dict[str, tuple[Dataset, ...]] | None = None,
     ended: bool = True,
     objective: str | None = None,
 ):
@@ -29,6 +30,7 @@ def _assembled(
             asked=asked,
             became={step_id: an_ending(value) for step_id, value in became.items()},
             pinned=pinned or {},
+            produced=produced or {},
             ended=ended,
         ),
         objective=objective,
@@ -121,6 +123,33 @@ def test_assemble_refuses_settings_pinned_to_no_step() -> None:
             asked=(("s1", {}),),
             became={"s1": "Done"},
             pinned={"ghost": {"NumAngles": 16}},
+        )
+
+
+SCAN = Dataset(dataset_id="ds-1", addresses=(Address(scheme="place", value="alcf:runs/x/"),))
+
+
+def test_assemble_joins_what_a_step_produced_onto_that_step_and_no_other() -> None:
+    """By id, as an outcome is joined.
+
+    Only the second step produced anything, so a join by position would
+    hand its dataset to the first, which drove a motor and filed nothing.
+    """
+    case = _assembled(
+        asked=(("s1", {"kind": "set"}), ("s2", {"kind": "run"})),
+        became={"s1": "Done", "s2": "Done"},
+        produced={"s2": (SCAN,)},
+    )
+    assert [step.produced for step in case.steps] == [(), (SCAN,)]
+
+
+def test_assemble_refuses_a_dataset_produced_by_no_step() -> None:
+    """A dataset is the record citing a step, so one naming nothing is two executions."""
+    with pytest.raises(MismatchedCaseError, match="ghost"):
+        _assembled(
+            asked=(("s1", {}),),
+            became={"s1": "Done"},
+            produced={"ghost": (SCAN,)},
         )
 
 

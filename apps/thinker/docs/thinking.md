@@ -39,7 +39,8 @@ nothing can hand it work.
    read both halves       what the procedure asked for, from one route, and
                           what the record says became of it, from another;
                           for a run that names a setup, the settings it was
-                          pinned to as well
+                          pinned to as well, and for every step what custody
+                          recorded against it
 
    pair them              step by step, joined on the id the record names
                           for the purpose, and never on position
@@ -104,12 +105,19 @@ beside what was asked. They arrive as the setup holds them. The override stays
 part of what the procedure asked for, and what the run went out with, the one
 written over the other, is for whatever reads the case to work out.
 
+**A step is read with what it produced.** Custody records a dataset against
+the step that produced it, with every address it is held at, and those travel
+on the step beside how it ended. Neither says the other: a step can end well
+and file nothing, and a dataset can be filed against a step that then broke.
+What custody lists can also lag what a step did, because some of it is recorded
+by something that looks, about once a minute, after the step has ended.
+
 **The join is by id.** Joining by position would look like it worked, because
 both lists come back in the procedure's order today. It would be a guess that
 happened to hold, and the day a step is inserted it would pair every later step
-with the wrong outcome and say nothing about it. An outcome or a pin naming a
-step the procedure does not list is refused outright rather than dropped, and
-the refusal names every such step rather than the first.
+with the wrong outcome and say nothing about it. An outcome, a pin or a dataset
+naming a step the procedure does not list is refused outright rather than
+dropped, and the refusal names every such step rather than the first.
 
 ### Four conclusions, and the one that writes twice
 
@@ -122,6 +130,12 @@ the refusal names every such step rather than the first.
 
 Four classes rather than one field carrying a verdict, because a field can be
 set wrong and a class cannot.
+
+A proposal is a plan: one run or several, in the order they are meant to run,
+and one run is a plan of one. Each run names its own paths. The procedure a plan
+becomes is fixed before its first step runs and has nowhere to carry a value from
+one step to the next, so a run that reads what an earlier one wrote names that
+path itself.
 
 Stop and Abstain are the pair most easily collapsed and the pair it costs most
 to collapse. Stop is a finding about the objective: it is met. Abstain is a
@@ -164,9 +178,9 @@ held stays claimed and unanswered rather than carrying a verdict nobody
 reached.
 
 **That a proposal the record would refuse comes back as an error.** A proposal
-is refused unless its parameters satisfy the schema the operation declares, and
-that refusal is let through rather than swallowed, because a conclusion that
-could not have run is worth more as an error than as a row.
+is refused unless every run's parameters satisfy the schema its operation
+declares, and that refusal is let through rather than swallowed, because a
+conclusion that could not have run is worth more as an error than as a row.
 
 ## What it refuses to claim
 

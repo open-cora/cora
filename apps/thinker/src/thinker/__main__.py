@@ -277,8 +277,10 @@ def reported(thought: Thought) -> dict[str, object]:
         "proposal_id": thought.proposal_id,
     }
     if isinstance(conclusion, Propose):
-        reading["operation_id"] = conclusion.operation_id
-        reading["parameters"] = dict(conclusion.parameters)
+        reading["runs"] = [
+            {"operation_id": run.operation_id, "parameters": dict(run.parameters)}
+            for run in conclusion.runs
+        ]
     return reading
 
 

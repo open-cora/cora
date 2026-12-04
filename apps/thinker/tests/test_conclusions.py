@@ -7,7 +7,15 @@ import typing
 
 import pytest
 
-from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Stop
+from thinker.conclusions import (
+    Abstain,
+    Conclusion,
+    EmptyPlanError,
+    Propose,
+    Refer,
+    Run,
+    Stop,
+)
 
 ARMS = typing.get_args(Conclusion)
 
@@ -25,7 +33,9 @@ def test_every_conclusion_carries_what_it_said(arm: type) -> None:
 
 @pytest.mark.parametrize("arm", ARMS, ids=lambda arm: arm.__name__)
 def test_a_conclusion_cannot_be_edited_after_it_is_reached(arm: type) -> None:
-    conclusion = arm(said="because") if arm is not Propose else Propose("p", {}, said="because")
+    conclusion = (
+        arm(said="because") if arm is not Propose else Propose((Run("p", {}),), said="because")
+    )
     with pytest.raises(dataclasses.FrozenInstanceError):
         conclusion.said = "something else"  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -54,5 +64,12 @@ def test_stop_and_abstain_are_different_types_rather_than_one_with_a_flag() -> N
 
 def test_only_a_proposal_carries_something_the_keeper_can_store() -> None:
     named = {arm.__name__: {f.name for f in dataclasses.fields(arm)} for arm in ARMS}
-    assert named["Propose"] == {"operation_id", "parameters", "said"}
+    assert named["Propose"] == {"runs", "said"}
+    assert {f.name for f in dataclasses.fields(Run)} == {"operation_id", "parameters"}
     assert named["Stop"] == named["Abstain"] == named["Refer"] == {"said"}
+
+
+def test_a_proposal_with_no_run_in_it_cannot_be_built() -> None:
+    """Deciding to propose and then having nothing to put forward is not a plan."""
+    with pytest.raises(EmptyPlanError):
+        Propose((), said="go again")

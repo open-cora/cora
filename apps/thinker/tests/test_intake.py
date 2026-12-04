@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from tests._fakes import ProviderUnreachableError, RecordingKeeper, ScriptedInference
 from thinker.case import Question
-from thinker.conclusions import Abstain, Conclusion, Propose, Stop
+from thinker.conclusions import Abstain, Conclusion, Propose, Run, Stop
 from thinker.intake import serve
 
 if TYPE_CHECKING:
@@ -156,7 +156,7 @@ def test_a_keeper_that_raised_is_waited_out_and_asked_again() -> None:
     keeper = RecordingKeeper(waiting=[_question("first"), _question("second")], refuses=True)
     slept: list[float] = []
 
-    proposing = ScriptedInference(Propose("op-3", {}, said="go again"))
+    proposing = ScriptedInference(Propose((Run("op-3", {}),), said="go again"))
     _serve(keeper, inference=proposing, turns=2, slept=slept)
 
     assert slept == [3.0, 3.0], "each failed turn cost one backoff"

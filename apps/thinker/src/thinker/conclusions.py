@@ -40,6 +40,19 @@ one that is not running. `__main__` still prints the word for whoever is
 standing there, and something that opens questions without standing over
 them has only the record to read.
 
+## Why a proposal carries runs rather than one run
+
+Because the record takes a plan: several runs advised together, in the
+order they are meant to run, which adopting it or closing a pursuit's
+round composes into one procedure. A proposal of one run is a plan of one,
+read the same way, so there is one shape here rather than a second class
+for the longer case, and the four conclusions stay four.
+
+Each run names its own paths. A run that reads what an earlier run wrote
+names that path itself, and nothing in a run refers to another run's
+result, because the procedure a plan becomes is fixed before its first
+step starts and has nowhere to carry a value from one step to the next.
+
 ## What is deliberately not here
 
 **A confidence, a score or a self-evaluation.** A thinker rating its own
@@ -62,24 +75,52 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
+class EmptyPlanError(ValueError):
+    """A proposal was built with no run in it.
+
+    Raised when the conclusion is built rather than when the record
+    refuses it, because a proposal that puts nothing forward is not a
+    plan the record could be wrong about: it is a thinking that decided
+    to propose and then had nothing to say.
+    """
+
+
 @dataclass(frozen=True, slots=True)
-class Propose:
-    """Run this next.
+class Run:
+    """One run a proposal puts forward: an operation, and the values to run it with.
 
-    `operation_id` and `parameters` are what the keeper's proposal takes, in the
-    keeper's own terms, because a proposal is refused unless its parameters
-    satisfy the schema the operation declares. That check happens at the keeper
-    and is worth having there: it is what stops a conclusion phrased
-    confidently from becoming a run that could not have worked.
-
-    `said` does not travel with it. The proposal record deliberately carries
-    no reason, and a thinker that smuggled one into `parameters` would be
-    writing unbounded free text into a table nothing can edit afterwards.
+    `operation_id` and `parameters` are what the keeper takes for each run
+    of a plan, in the keeper's own terms, because a plan is refused unless
+    every run's parameters satisfy the schema its operation declares. That
+    check happens at the keeper and is worth having there: it is what stops
+    a conclusion phrased confidently from becoming a run that could not
+    have worked.
     """
 
     operation_id: str
     parameters: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class Propose:
+    """Run these next, in this order.
+
+    `runs` is the plan, and one run is a plan of one. The bound on how
+    many a plan may carry is the keeper's and is not repeated here: a
+    plan past it is refused there, and the refusal travels as an error
+    rather than as a quieter conclusion.
+
+    `said` does not travel with it. The proposal record deliberately carries
+    no reason, and a thinker that smuggled one into a run's parameters would
+    be writing unbounded free text into a table nothing can edit afterwards.
+    """
+
+    runs: tuple[Run, ...]
     said: str
+
+    def __post_init__(self) -> None:
+        if not self.runs:
+            raise EmptyPlanError("a proposal puts forward at least one run, and this one has none")
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,4 +165,4 @@ class Refer:
 Conclusion = Propose | Stop | Abstain | Refer
 
 
-__all__ = ["Abstain", "Conclusion", "Propose", "Refer", "Stop"]
+__all__ = ["Abstain", "Conclusion", "EmptyPlanError", "Propose", "Refer", "Run", "Stop"]

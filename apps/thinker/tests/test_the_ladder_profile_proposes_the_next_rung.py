@@ -111,8 +111,8 @@ def test_a_clean_run_below_the_ceiling_asks_for_the_same_run_at_the_next_rung(
     said = thinking.conclude(_case(_run_step(angles=8)))
 
     assert isinstance(said, Propose)
-    assert said.operation_id == OPERATION
-    assert said.parameters["NumAngles"] == 16
+    assert [run.operation_id for run in said.runs] == [OPERATION]
+    assert said.runs[0].parameters["NumAngles"] == 16
 
 
 def test_a_proposal_carries_the_other_parameters_through_unchanged(
@@ -127,14 +127,14 @@ def test_a_proposal_carries_the_other_parameters_through_unchanged(
     said = thinking.conclude(_case(_run_step(angles=8)))
 
     assert isinstance(said, Propose)
-    assert said.parameters["ExposureTime"] == 0.05
+    assert said.runs[0].parameters["ExposureTime"] == 0.05
 
 
 def test_the_rung_never_steps_past_the_ceiling(thinking: Concluding) -> None:
     said = thinking.conclude(_case(_run_step(angles=48)))
 
     assert isinstance(said, Propose)
-    assert said.parameters["NumAngles"] == 64
+    assert said.runs[0].parameters["NumAngles"] == 64
 
 
 def test_a_run_already_at_the_ceiling_is_the_objective_met(thinking: Concluding) -> None:
@@ -185,7 +185,7 @@ def test_a_finished_run_is_climbed_from_even_though_its_execution_is_still_open(
     said = thinking.conclude(_case(_run_step(angles=8), ended=False))
 
     assert isinstance(said, Propose)
-    assert said.parameters["NumAngles"] == 16
+    assert said.runs[0].parameters["NumAngles"] == 16
 
 
 def test_a_step_that_never_reported_and_is_still_open_is_not_climbed_from(
@@ -233,7 +233,7 @@ def test_the_ladder_reaches_the_ceiling_in_a_handful_of_turns(thinking: Concludi
     angles, turns = 8, 0
     said: Conclusion = thinking.conclude(_case(_run_step(angles=angles)))
     while isinstance(said, Propose) and turns < 20:
-        angles = said.parameters["NumAngles"]
+        angles = said.runs[0].parameters["NumAngles"]
         turns += 1
         said = thinking.conclude(_case(_run_step(angles=angles)))
 
@@ -252,8 +252,8 @@ def test_a_collect_run_with_no_override_climbs_from_the_rung_its_setup_holds(
     said = thinking.conclude(_case(_collect_step({"config": SETUP_NAME}, pinned=SMOKE)))
 
     assert isinstance(said, Propose)
-    assert said.operation_id == OPERATION
-    assert said.parameters == {"config": SETUP_NAME, "override": {"NumAngles": 32}}
+    assert [run.operation_id for run in said.runs] == [OPERATION]
+    assert said.runs[0].parameters == {"config": SETUP_NAME, "override": {"NumAngles": 32}}
 
 
 def test_a_collect_run_climbs_from_the_rung_its_override_wrote_over_the_setup(
@@ -265,7 +265,7 @@ def test_a_collect_run_climbs_from_the_rung_its_override_wrote_over_the_setup(
     said = thinking.conclude(_case(step))
 
     assert isinstance(said, Propose)
-    assert said.parameters["override"] == {"NumAngles": 64}
+    assert said.runs[0].parameters["override"] == {"NumAngles": 64}
 
 
 def test_a_collect_proposal_carries_the_rest_of_its_override_through_unchanged(
@@ -276,7 +276,7 @@ def test_a_collect_proposal_carries_the_rest_of_its_override_through_unchanged(
     said = thinking.conclude(_case(step))
 
     assert isinstance(said, Propose)
-    assert said.parameters["override"] == {"ExposureTime": 0.1, "NumAngles": 32}
+    assert said.runs[0].parameters["override"] == {"ExposureTime": 0.1, "NumAngles": 32}
 
 
 @pytest.mark.parametrize(
@@ -329,7 +329,7 @@ def test_a_collect_ladder_reaches_the_ceiling_through_its_override_in_a_handful_
     proposed: list[Mapping[str, Any]] = []
     said: Conclusion = thinking.conclude(_case(_collect_step(parameters, pinned=SMOKE)))
     while isinstance(said, Propose) and len(proposed) < 20:
-        parameters = said.parameters
+        parameters = said.runs[0].parameters
         proposed.append(parameters)
         said = thinking.conclude(_case(_collect_step(parameters, pinned=SMOKE)))
 

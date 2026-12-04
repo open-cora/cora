@@ -7,18 +7,18 @@ has to run one, and the keeper's own behaviour is checked in the keeper.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from thinker.case import Boundary, Case, Outcome, Question, Reading, Step
-from thinker.conclusions import Abstain
+from thinker.conclusions import Abstain, Run
 
 if TYPE_CHECKING:
     from thinker.conclusions import Conclusion
 
-Proposed = tuple[str, Mapping[str, object]]
-"""One proposal a keeper seam received: the operation, and the values for it.
+Proposed = tuple[Run, ...]
+"""One plan a keeper seam received: its runs, in the order it was given them.
 
 A runtime alias rather than an annotation, because the recorder below
 builds a list from it and a name only the type checker can see would not
@@ -114,6 +114,7 @@ def a_reading(
             if outcome is not None
         },
         pinned={},
+        produced={},
         ended=ended,
     )
 
@@ -143,6 +144,10 @@ class RecordingKeeper:
     two questions and left running finds nothing on every turn after the
     second. That is what lets a test bound the loop by what it hands over
     rather than by how many turns it lets it take.
+
+    `walked` and `named` are what the gathering half answers with: the
+    execution as the record would hand it back, and the operations held
+    under each name. Both default to a record that holds nothing more.
     """
 
     answers: Reading = field(default_factory=a_reading)
@@ -154,6 +159,12 @@ class RecordingKeeper:
     reads: list[str] = field(default_factory=list[str])
     waiting: list[Question] = field(default_factory=list[Question])
     taken: list[float] = field(default_factory=list[float])
+    walked: Mapping[str, object] = field(
+        default_factory=lambda: {"execution_id": "exec-1", "beamline": "2-bm", "steps": []}
+    )
+    named: Mapping[str, Sequence[Mapping[str, object]]] = field(
+        default_factory=dict[str, Sequence[Mapping[str, object]]]
+    )
     refuses: bool = False
     withholds: bool = False
     proposal_id: str = "proposal-1"
@@ -194,14 +205,14 @@ class RecordingKeeper:
     ) -> None:
         self.answered.append((inquiry_id, conclusion, boundary, proposal_id))
 
-    def propose(self, operation_id: str, parameters: Mapping[str, object]) -> str:
+    def propose(self, runs: Sequence[Run]) -> str:
         if self.refuses:
             raise KeeperUnreachableError("the keeper would not take the proposal")
-        self.proposed.append((operation_id, parameters))
+        self.proposed.append(tuple(runs))
         return self.proposal_id
 
-    def execution(self, execution_id: str) -> dict[str, object]:
-        return {"execution_id": execution_id, "beamline": "2-bm", "steps": []}
+    def execution(self, execution_id: str) -> Mapping[str, object]:
+        return {**self.walked, "execution_id": execution_id}
 
     def operation_schema(self, operation_id: str) -> dict[str, object]:
         _ = operation_id
@@ -210,6 +221,9 @@ class RecordingKeeper:
     def datasets(self, step_id: str) -> list[dict[str, object]]:
         _ = step_id
         return []
+
+    def operations(self, name: str) -> Sequence[Mapping[str, object]]:
+        return self.named.get(name, ())
 
 
 class ProviderUnreachableError(RuntimeError):
@@ -256,6 +270,11 @@ class CannedHttp:
     keeper holds instead of what sequence the adapter happens to ask in.
     An unmapped path answers 404, which is what the keeper would say about
     a thing it does not have.
+
+    A GET may also be keyed by its path and parameters, written as a query
+    with the names sorted, for a route that answers differently by what it
+    was asked: one page of a listing and the next, or one step's datasets
+    and another's. That key is tried before the path alone.
     """
 
     gets: Mapping[str, CannedResponse] = field(default_factory=dict[str, CannedResponse])
@@ -281,7 +300,10 @@ class CannedHttp:
         self.requested.append(("GET", path))
         self.headers_seen.append(headers or {})
         self.asked_with.append((path, params, timeout))
-        return self.gets.get(path, CannedResponse(404, text="no such thing"))
+        for key in (self._queried(path, params), path):
+            if key in self.gets:
+                return self.gets[key]
+        return CannedResponse(404, text="no such thing")
 
     def post(
         self,
@@ -295,6 +317,13 @@ class CannedHttp:
         self.sent.append((path, json))
         self.headers_seen.append(headers or {})
         return self.posts.get(path, CannedResponse(404, text="no such route"))
+
+    @staticmethod
+    def _queried(path: str, params: Mapping[str, str] | None) -> str:
+        """The path with its parameters written after it, names sorted."""
+        if not params:
+            return path
+        return path + "?" + "&".join(f"{name}={value}" for name, value in sorted(params.items()))
 
     @staticmethod
     def _path(url: str) -> str:

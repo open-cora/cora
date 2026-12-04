@@ -88,15 +88,17 @@ repository, and a deployment's profile builds one.
        |        -> Reading(asked=[(step_id, {...}), ...]   ordered, the
        |                   became={step_id: Outcome | None},  procedure's
        |                   pinned={step_id: {settings}},      keyed, the
-       |                   execution_id, procedure, ended)    record's
+       |                   produced={step_id: [Dataset]},     record's
+       |                   execution_id, procedure, ended)
        |
        |        nothing is paired, and no objective went out
        |
    pair     assemble(reading, objective=...)
-       |        join asked against became and pinned, on the id
-       |        an outcome or a pin naming no step -> MismatchedCaseError
+       |        join asked against became, pinned and produced, on the id
+       |        an outcome, a pin or a dataset naming no step -> MismatchedCaseError
        |        a step with no outcome      -> became=None, and it stays
        |        a step pinned to no setup   -> pinned=None
+       |        a step that filed nothing   -> produced=()
        |        -> Case(steps, ended, objective)
        |               .unreached()        steps the record does not cover
        |               .ran_to_the_end()   whether every step was reported
@@ -176,7 +178,7 @@ the only defence that survives a second adapter is having one place to make it.
 
 **A seam is named for what this package does through it.** `Observing` reads
 what an execution did, `Questioning` keeps the record of somebody asking,
-`Advising` puts a run forward, `Concluding` turns a case into one of four
+`Advising` puts a plan forward, `Concluding` turns a case into one of four
 answers, `Seeking` finds a question nobody has taken up, `Claiming` takes one
 up, and `Gathering` goes back to the record for what a case does not carry. None
 takes a `Port` suffix, since everything in that module is a seam and saying so
@@ -186,7 +188,9 @@ distinguishes nothing.
 and `became` rather than `procedure_step` and `outcome`. The pair reads as a
 sentence about one step, and neither name survives being read as the other.
 `pinned` rather than `setup` for the same reason: it is what dispatch pinned
-the step to, one revision's settings, and not the setup they came from.
+the step to, one revision's settings, and not the setup they came from. And
+`produced` rather than `datasets`: what the step produced, as custody recorded
+it, which is a claim about the step and not a listing.
 
 **A distinction worth drawing is a class, not a field.** Four conclusions are
 four classes, because a field can be set wrong and a class cannot, and whatever
@@ -234,9 +238,9 @@ reported by whatever formed the conclusion, so nothing can inflate it.
 
 ## Where the vocabulary is the keeper's, and why that is not a leak
 
-`Propose` carries an operation id, and a case is keyed by ids the keeper
-minted. That is deliberate. A proposal is refused unless its parameters satisfy
-the schema its operation declares, so an id this package renamed would be an id
+Each `Run` of a proposal carries an operation id, and a case is keyed by ids
+the keeper minted. That is deliberate. A proposal is refused unless every run's
+parameters satisfy the schema its operation declares, so an id this package renamed would be an id
 it had to translate back before anything could act on it, and the translation
 would be the only thing the new name bought.
 

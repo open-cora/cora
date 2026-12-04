@@ -117,6 +117,12 @@ It is the reference and not the only one. A deployment with a model behind
 the seam writes its own and points the configuration at that; this is the
 baseline that one gets measured against.
 
+Beside it are two that propose without a model. `ladder:inference` asks for the
+run it just read again with one value raised, and `chain:inference` answers a
+clean execution at one beamline with a plan of three runs, a scan, its move and
+its processing, then stops once that plan's own execution has ended clean.
+`infra/thinking/README.md` holds the rules each follows.
+
 **There is no beamline setting**, although a thinker now asks for work before it
 has any, which is the reason a conductor needs one. The difference is what the
 work is attached to: an execution is dispatched to a beamline, and an inquiry

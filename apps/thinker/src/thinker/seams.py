@@ -15,7 +15,7 @@ suffix for that reason.
 all reach the keeper today, and one adapter implements all six. They are six
 Protocols anyway, because they are six things a thinker does: go looking
 for a question, take one up, read what an execution did, keep a record of
-somebody asking, put a conclusion and a run forward, and go back for what
+somebody asking, put a conclusion and a plan forward, and go back for what
 the case does not carry.
 
 Three of them were once one Protocol with six verbs, on the argument
@@ -111,7 +111,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from thinker.case import Boundary, Case, Question, Reading
-    from thinker.conclusions import Conclusion
+    from thinker.conclusions import Conclusion, Run
 
 
 @runtime_checkable
@@ -264,15 +264,20 @@ class Claiming(Protocol):
 
 @runtime_checkable
 class Advising(Protocol):
-    """Putting a run forward, and writing down what was concluded."""
+    """Putting a plan forward, and writing down what was concluded."""
 
-    def propose(self, operation_id: str, parameters: Mapping[str, object]) -> str:
-        """Put a run forward, and return the id of the proposal recording it.
+    def propose(self, runs: Sequence[Run]) -> str:
+        """Put runs forward as one plan, and return the id of the proposal recording it.
 
-        The proposal is refused unless the parameters satisfy the schema
-        the operation declares, and an adapter must let that refusal
-        through rather than swallowing it. A conclusion that could not
-        have run is worth more as an error than as a row.
+        In the order given, which is the order they are meant to run, and
+        all of them or none: the record refuses the whole plan if any one
+        run's parameters fail the schema its operation declares, and an
+        adapter must let that refusal through rather than swallowing it. A
+        conclusion that could not have run is worth more as an error than
+        as a row.
+
+        One verb for one run and for several, because a run proposed alone
+        is a plan of one and the record reads it the same way.
 
         Nothing here says who is proposing. The record reads that off
         the authenticated principal, so a thinker is an actor the same
@@ -410,6 +415,22 @@ class Gathering(Protocol):
         the shape this system exists to notice, and a thinker that
         cannot see it goes on asking for more of a run whose output
         nobody kept.
+        """
+        ...
+
+    def operations(self, name: str) -> Sequence[Mapping[str, object]]:
+        """Every operation the record holds under one name, retired ones included.
+
+        For a profile that composes runs of operations the case never
+        cited, which has a name in hand and needs the id a plan's runs
+        are written with. A case cites operations by id only, so this is
+        also how such a profile tells which of them a step ran.
+
+        A list, because the record does not make a name unique: two
+        operations may answer to one, each constraining its runs
+        differently, and which one a profile means is its own to decide.
+        Retired ones come back with their status, since a step that ran
+        one is still worth recognising and a run citing one is refused.
         """
         ...
 
