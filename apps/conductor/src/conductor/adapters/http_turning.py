@@ -119,13 +119,18 @@ class TurningRefusedError(RuntimeError):
 RUNNING: Final = "Running"
 ENDED: Final = "Ended"
 
-PAGE: Final = "200"
-"""How many rows a listing is asked for.
+PAGE: Final = "100"
+"""How many rows a listing is asked for, which is the most the keeper serves.
 
 One page and no cursor. A facility with more running pursuits than this
 has a different problem from the one this driver solves, and a loop that
 paged would hold a cursor across passes, which is the state this whole
 design is arranged not to keep.
+
+No higher, because the keeper does not serve a short page when asked for
+more than it allows. It refuses the request with a 422, so a larger number
+here is no page at all. The running pursuits are read first on every pass,
+and a refusal there ends the pass before any pursuit is reached.
 """
 
 
