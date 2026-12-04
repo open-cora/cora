@@ -180,10 +180,15 @@ label = "seconds"
 # its two: a setup is written whole, so a scan inherits nothing from the
 # last one that its setup names.
 #
-# `at` and `output` are declared now, in the shapes `process` gives them,
-# and the conductor refuses a step carrying either until data placement is
-# designed. The keeper freezes a schema when it defines an operation, so
-# declaring them later would mean a second operation.
+# `at` and `output` say where the scan lands, in the shapes `process`
+# gives them: a place, and a folder inside it. The conductor writes into
+# that folder under the root its own settings give the place, and the
+# server names the file. A poller recording arrivals reads the same two
+# from the record once the step finishes and gives the filed scan its
+# place address, so a later move of the folder carries it. Both were
+# declared before anything read them, because the keeper freezes a schema
+# when it defines an operation and declaring them later would have meant a
+# second one.
 #
 # The setups a beamline collects with are in its own directory, in
 # collection.toml. It replaces `tomography_scan` one beamline at a time: a

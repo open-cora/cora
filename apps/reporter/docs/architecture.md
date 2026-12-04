@@ -32,17 +32,22 @@ the log holds every handoff and every ending in the order they were
 committed, a pass reads only what is new, and nothing has to be kept on
 disk, because a start replays it.
 
-`placing` records where finished work left data. A move carries whatever
-sits under a path in one place to the same path in another, so every
-dataset custody holds under that path gains the same path at the place
-the move reached. A process writes into an output folder inside the
-place it ran at, so that folder becomes a dataset of its own, recorded
-against the step, and a later move of it is an arrival like any other.
-It names one capability, `Placing`, which asks custody which datasets sit
-under a path, records where one arrived and registers what a process
-wrote, and it holds the rule for what a move carried. The watcher runs it
-when told to, finding finished moves and processes through `Tracking`,
-outputs first, so a move in the same pass carries what a process wrote.
+`placing` records where finished work left data. A collect writes its
+scan into a folder inside a place and a feed files the scan at the path
+its engine reported, so the scan's place address is the step's folder and
+the name of the file it was filed at, read from the plan rather than from
+any setting here. A move carries whatever sits under a path in one place
+to the same path in another, so every dataset custody holds under that
+path gains the same path at the place the move reached. A process writes
+into an output folder inside the place it ran at, so that folder becomes
+a dataset of its own, recorded against the step, and a later move of it
+is an arrival like any other. It names one capability, `Placing`, which
+asks custody which datasets sit under a path or were filed against a
+step, records where a scan landed or a dataset arrived, and registers
+what a process wrote, and it holds the rules for where a scan landed and
+what a move carried. The watcher runs it when told to, finding finished
+collects, moves and processes through `Tracking`, scans and outputs
+first, so a move in the same pass carries what the step before it wrote.
 
 `watcher` is that loop: pass after pass until it is told to stop, asking
 after every handover the record is still owed and, when asked, placing what

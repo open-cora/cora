@@ -1,10 +1,12 @@
-"""Which datasets a finished move carried, what a finished process wrote, and what a pass records.
+"""Where a finished scan landed, what a move carried, what a process wrote, and what a pass records.
 
 `inside` is the rule for carried: the moved path itself, or anything under
-it when the path names a folder, and never part of a folder. The pass is
-checked against a custody that is a double, because what matters is which
-datasets it asks to record where, and that a refusal for one move does
-not stop the next.
+it when the path names a folder, and never part of a folder. `landed` is
+the rule for where a scan went: the step's folder and the name of the file
+it was filed at, whatever root that folder sat under. The pass is checked
+against a custody that is a double, because what matters is which datasets
+it asks to record where, and that a refusal for one step does not stop the
+next.
 """
 
 from __future__ import annotations
@@ -16,13 +18,16 @@ from uuid import UUID, uuid4
 import pytest
 
 from reporter.placing import (
+    Collect,
     Finished,
     Move,
     Output,
     inside,
+    landed,
     place_address,
     record_arrivals,
     record_outputs,
+    record_placements,
 )
 from reporter.watcher import place_once
 
@@ -40,12 +45,20 @@ def _move(
 
 @dataclass
 class _Custody:
-    """Custody as a dictionary: which addresses each dataset holds, and what was recorded."""
+    """Custody as dictionaries: what each dataset holds, what each step filed, what was recorded.
+
+    `held` is each dataset's place addresses and `engine` the addresses an
+    engine reported it at, which a scan is filed under. `placings` is every
+    place address asked for, whether or not the dataset already held it.
+    """
 
     held: dict[UUID, list[str]] = field(default_factory=dict[UUID, list[str]])
     recorded: list[tuple[UUID, str, UUID]] = field(default_factory=list[tuple[UUID, str, UUID]])
     made: list[tuple[UUID, str]] = field(default_factory=list[tuple[UUID, str]])
     refusing: set[str] = field(default_factory=set[str])
+    engine: dict[UUID, list[str]] = field(default_factory=dict[UUID, list[str]])
+    filings: dict[UUID, list[UUID]] = field(default_factory=dict[UUID, list[UUID]])
+    placings: list[tuple[UUID, str]] = field(default_factory=list[tuple[UUID, str]])
 
     def under(self, prefix: str) -> list[tuple[UUID, str]]:
         if prefix in self.refusing:
@@ -70,9 +83,39 @@ class _Custody:
         self.made.append((output.step_id, held_at))
         return dataset_id
 
+    def filed(self, step_id: UUID) -> list[tuple[UUID, list[tuple[str, str]]]]:
+        if str(step_id) in self.refusing:
+            raise RuntimeError("not granted that command")
+        return [
+            (
+                dataset_id,
+                [("posix-file", value) for value in self.engine.get(dataset_id, [])]
+                + [("place", held) for held in self.held.get(dataset_id, [])],
+            )
+            for dataset_id in self.filings.get(step_id, [])
+        ]
+
+    def placed(self, dataset_id: UUID, held_at: str) -> bool:
+        self.placings.append((dataset_id, held_at))
+        if held_at in self.held.setdefault(dataset_id, []):
+            return False
+        self.held[dataset_id].append(held_at)
+        return True
+
+    def file(self, collect: Collect, *engine: str) -> UUID:
+        """A scan a feed filed against the collect's step, at the addresses its engine reported."""
+        dataset_id = uuid4()
+        self.engine[dataset_id] = list(engine)
+        self.filings.setdefault(collect.step_id, []).append(dataset_id)
+        return dataset_id
+
 
 def _output(path: str = "analysis/scan_0006_rec/", place: str = "alcf") -> Output:
     return Output(execution_id=uuid4(), step_id=uuid4(), place=place, path=path)
+
+
+def _collect(path: str = "runs/p7/", place: str = "19-bm") -> Collect:
+    return Collect(execution_id=uuid4(), step_id=uuid4(), place=place, path=path)
 
 
 @dataclass
@@ -222,7 +265,9 @@ def test_a_move_finishing_in_the_pass_its_process_did_carries_what_the_process_w
     move = _move(path="analysis/scan_0006_rec/", origin="alcf", destination="19-bm")
     custody = _Custody()
 
-    outputs, arrivals = place_once(_Tracking(Finished(moves=(move,), outputs=(output,))), custody)
+    _, outputs, arrivals = place_once(
+        _Tracking(Finished(moves=(move,), outputs=(output,))), custody
+    )
 
     assert (outputs.recorded, arrivals.recorded) == (1, 1)
     assert [held for _, held, _ in custody.recorded] == ["19-bm:analysis/scan_0006_rec/"]
@@ -261,3 +306,130 @@ def test_the_deepest_of_two_nested_places_is_the_one_a_path_answers_to() -> None
 
 def test_no_places_means_no_path_answers_to_one() -> None:
     assert place_address("/data/cora/runs/scan_047.h5", {}) is None
+
+
+@pytest.mark.parametrize(
+    ("addresses", "expected"),
+    [
+        ([("posix-file", "/data/cora/runs/p7/scan_047.h5")], "19-bm:runs/p7/scan_047.h5"),
+        ([("posix-file", "/runs/p7/scan_047.h5")], "19-bm:runs/p7/scan_047.h5"),
+        (
+            [
+                ("posix-file", "/data/cora/runs/p7/scan_047.h5"),
+                ("posix-file", "/archive/2026/runs/p7/scan_047.h5"),
+            ],
+            "19-bm:runs/p7/scan_047.h5",
+        ),
+        ([("posix-file", "/data/cora/runs/p7/sub/scan_047.h5")], None),
+        ([("posix-file", "/data/cora/xruns/p7/scan_047.h5")], None),
+        ([("posix-file", "/data/cora/runs/p8/scan_047.h5")], None),
+        ([("posix-file", "/data/cora/runs/p7/")], None),
+        ([("posix-file", "data/cora/runs/p7/scan_047.h5")], None),
+        ([("place", "alcf:mirror/runs/p7/scan_047.h5")], None),
+        (
+            [
+                ("posix-file", "/data/cora/runs/p7/scan_047.h5"),
+                ("posix-file", "/data/cora/runs/p7/scan_048.h5"),
+            ],
+            None,
+        ),
+    ],
+    ids=[
+        "a-file-in-the-folder-under-any-root",
+        "a-file-in-the-folder-under-the-root-itself",
+        "two-addresses-naming-one-file",
+        "a-file-in-a-subfolder",
+        "a-folder-sharing-a-suffix",
+        "another-folder",
+        "the-folder-itself",
+        "a-relative-path",
+        "only-a-copy-at-another-place",
+        "two-addresses-naming-two-files",
+    ],
+)
+def test_a_scan_answers_to_its_step_folder_and_file_name_only_when_filed_directly_inside_it(
+    addresses: list[tuple[str, str]], expected: str | None
+) -> None:
+    assert landed(_collect(), addresses) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "filed"),
+    [
+        ("runs/p7", "/data/cora/runs/p7/scan_047.h5"),
+        ("runs/../p7/", "/data/cora/runs/../p7/scan_047.h5"),
+        ("runs//p7/", "/data/cora/runs//p7/scan_047.h5"),
+        ("/", "/data/cora//scan_047.h5"),
+    ],
+    ids=["no-trailing-slash", "a-parent-segment", "an-empty-segment", "the-root"],
+)
+def test_a_step_output_that_is_not_a_folder_inside_its_place_places_nothing(
+    path: str, filed: str
+) -> None:
+    assert landed(_collect(path=path), [("posix-file", filed)]) is None
+
+
+def test_a_finished_collect_records_its_scan_at_the_step_folder_and_the_filed_file_name() -> None:
+    custody, collect = _Custody(), _collect()
+    dataset_id = custody.file(collect, "/data/cora/runs/p7/scan_047.h5")
+
+    placements = record_placements([collect], custody)
+
+    assert custody.placings == [(dataset_id, "19-bm:runs/p7/scan_047.h5")]
+    assert (placements.collects, placements.recorded, placements.already) == (1, 1, 0)
+
+
+def test_a_scan_already_holding_its_place_address_is_counted_and_not_sent_again() -> None:
+    custody, collect = _Custody(), _collect()
+    dataset_id = custody.file(collect, "/data/cora/runs/p7/scan_047.h5")
+    custody.held[dataset_id] = ["19-bm:runs/p7/scan_047.h5"]
+
+    placements = record_placements([collect], custody)
+
+    assert custody.placings == []
+    assert (placements.recorded, placements.already) == (0, 1)
+
+
+def test_a_collect_custody_holds_nothing_filed_against_is_reported_as_unfiled() -> None:
+    collect = _collect()
+
+    placements = record_placements([collect], _Custody())
+
+    assert placements.unfiled == (collect,)
+    assert placements.recorded == 0
+
+
+def test_a_scan_filed_outside_its_step_folder_is_reported_with_where_it_was_filed() -> None:
+    custody, collect = _Custody(), _collect()
+    custody.file(collect, "/data/cora/runs/p8/scan_047.h5")
+
+    placements = record_placements([collect], custody)
+
+    assert placements.misplaced == ((collect, "posix-file:/data/cora/runs/p8/scan_047.h5"),)
+    assert custody.placings == []
+
+
+def test_a_refusal_for_one_collect_is_reported_and_the_next_collect_is_still_placed() -> None:
+    refused, placed = _collect("runs/p7/"), _collect("runs/p8/")
+    custody = _Custody(refusing={str(refused.step_id)})
+    custody.file(refused, "/data/cora/runs/p7/scan_047.h5")
+    dataset_id = custody.file(placed, "/data/cora/runs/p8/scan_048.h5")
+
+    placements = record_placements([refused, placed], custody)
+
+    assert [collect for collect, _ in placements.failed] == [refused]
+    assert "not granted" in placements.failed[0][1]
+    assert custody.placings == [(dataset_id, "19-bm:runs/p8/scan_048.h5")]
+
+
+def test_a_move_finishing_in_the_pass_its_collect_did_carries_the_scan_the_collect_filed() -> None:
+    custody, collect = _Custody(), _collect("runs/p7/")
+    dataset_id = custody.file(collect, "/data/cora/runs/p7/scan_047.h5")
+    move = _move(path="runs/p7/", origin="19-bm", destination="alcf")
+
+    placements, _, arrivals = place_once(
+        _Tracking(Finished(moves=(move,), outputs=(), collects=(collect,))), custody
+    )
+
+    assert (placements.recorded, arrivals.recorded) == (1, 1)
+    assert custody.recorded == [(dataset_id, "alcf:runs/p7/scan_047.h5", move.step_id)]

@@ -116,9 +116,10 @@ poller for each.
 **`--beamline`** narrows a poller to one beamline's executions, and without
 it a poller accounts for every one its token can read. **`--pause`** is the
 seconds between passes, sixty by default. **`--arrivals`** also records, in
-custody, the dataset each finished process wrote and where each finished
-move's data arrived, which the keeper has to grant this principal first.
-All three are refused without `--watch`.
+custody, where each finished collect's scan landed, the dataset each
+finished process wrote and where each finished move's data arrived, which
+the keeper has to grant this principal first. All three are refused
+without `--watch`.
 
 A feed and a poller are never one process, and the two together are
 refused. They write the same account to the same keeper as the same
@@ -207,6 +208,14 @@ in, so a later move of the scan's folder is recorded as an arrival:
 The filed address stays as it was, so describing the file is unchanged. The
 deepest folder wins where places nest, and a places section with no dataset
 section is refused, because nothing would be filed to give a place to.
+
+A scan whose collect step named a place needs none of this. A poller run
+with `--arrivals` reads the step's place and folder from the record once it
+finishes and gives the scan its place address from them and the name of the
+file it was filed at, so `[places]` is for scans whose step names no place.
+Where a feed keeps `[places]` as well, each folder in it has to be the one
+the conductor writes into for that place, or a scan can gain a second place
+address that no step names.
 
 **`root` is where the writer points.** It is configuration because it cannot be
 discovered: a search does not descend, so a reporter cannot find a run by id
