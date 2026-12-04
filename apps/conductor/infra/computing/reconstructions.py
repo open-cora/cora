@@ -63,6 +63,24 @@ it. The remote function refuses an output folder that already holds
 anything, before creating it, which makes the setting harmless and a
 retry a new folder.
 
+## Why an input folder is read on the compute node
+
+A plan names every path before its first step runs, and a scan server
+names a scan's file only while it runs, so a plan knows the folder a scan
+lands in and not the file. A process step may therefore name a folder as
+its input, ending in a slash, and the folder has to hold exactly one data
+file: a regular file directly inside it whose name ends in
+`DATA_FILE_SUFFIX`. Subfolders, dot files and every other name are passed
+over, so a sidecar a scan server saves beside its file is not counted.
+
+Only the compute node can read the folder, and the command is rendered
+here. So a folder input's command names `INPUT_FILE_VARIABLE` where a
+file input's command names its path, and the remote function sets it
+once the folder has shown that it holds one data file. A folder holding
+none or several is refused before tomocupy starts, naming what it found,
+rather than left for tomocupy to fail on. A file input renders exactly the
+command it always did.
+
 ## What this does not do
 
 It does not retry, and it does not cancel. A reconstruction the service
@@ -158,6 +176,27 @@ A configuration naming one would point every run at the same file or
 folder whatever the step asked for.
 """
 
+DATA_FILE_SUFFIX: Final = ".h5"
+"""What the name of the one data file in an input folder ends in.
+
+The file a scan at these beamlines writes, and the only kind tomocupy is
+handed here. A folder is read for it on the compute node, one level deep.
+"""
+
+INPUT_FILE_VARIABLE: Final = "CORA_INPUT_FILE"
+"""Where the remote function puts the data file it found in an input folder.
+
+Set on the compute node for the command alone. It is not a setting a unit
+writes, which is why it does not share their prefix.
+"""
+
+_FOUND: Final = object()
+"""The input file of a folder input, in the settings, until the node names it.
+
+`_command` renders it as `INPUT_FILE_VARIABLE` in double quotes, which
+the shell expands to one word whatever the file is called.
+"""
+
 
 def _required(name: str) -> str:
     value = os.environ.get(name, "").strip()
@@ -184,6 +223,11 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
     missing script aborts the shell chain with a bare "No such file",
     and apptainer's own complaint about a missing image is much noisier
     than saying which path was wrong.
+
+    An input folder is read next, here because nowhere else can read it.
+    The command runs only once the folder holds one data file, and finds
+    it in the variable the job names. A refusal before the command runs
+    answers with no exit code, which is how this says nothing was run.
     """
     import os
     import socket
@@ -193,28 +237,53 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
     started = time.time()
     command = job["command"]
 
-    for key, what in (("image", "container image"), ("setup_env", "env setup script")):
-        where = job.get(key)
-        if where and os.path.isabs(where) and not os.path.exists(where):
-            return {
-                "returncode": None,
-                "error": f"{what} not found on the compute node: {where}",
-                "hostname": socket.getfqdn(),
-                "stdout": "",
-                "stderr": "",
-                "elapsed_seconds": round(time.time() - started, 1),
-            }
-
-    fresh = os.path.expandvars(job.get("fresh") or "")
-    if fresh and os.path.isdir(fresh) and os.listdir(fresh):
+    def not_run(error: str) -> dict[str, Any]:
         return {
             "returncode": None,
-            "error": f"the output folder already holds files and a run needs its own: {fresh}",
+            "error": error,
             "hostname": socket.getfqdn(),
             "stdout": "",
             "stderr": "",
             "elapsed_seconds": round(time.time() - started, 1),
         }
+
+    for key, what in (("image", "container image"), ("setup_env", "env setup script")):
+        where = job.get(key)
+        if where and os.path.isabs(where) and not os.path.exists(where):
+            return not_run(f"{what} not found on the compute node: {where}")
+
+    environment = None
+    given = job.get("input")
+    if given:
+        folder = os.path.expandvars(given["folder"])
+        suffix = given["suffix"]
+        try:
+            with os.scandir(folder) as entries:
+                found = sorted(
+                    entry.name
+                    for entry in entries
+                    if entry.name.endswith(suffix)
+                    and not entry.name.startswith(".")
+                    and entry.is_file()
+                )
+        except OSError as unreadable:
+            return not_run(f"the input folder cannot be read on the compute node: {unreadable}")
+        if not found:
+            return not_run(
+                f"the input folder holds no {suffix} file directly inside it, and a run "
+                f"reads one: {folder}"
+            )
+        if len(found) > 1:
+            named = ", ".join(found[:5]) + (f" and {len(found) - 5} more" if found[5:] else "")
+            return not_run(
+                f"the input folder holds {len(found)} {suffix} files directly inside it, and "
+                f"a run reads one: {folder} holds {named}"
+            )
+        environment = {**os.environ, given["variable"]: given["inside"] + found[0]}
+
+    fresh = os.path.expandvars(job.get("fresh") or "")
+    if fresh and os.path.isdir(fresh) and os.listdir(fresh):
+        return not_run(f"the output folder already holds files and a run needs its own: {fresh}")
 
     for directory in job.get("makedirs") or []:
         os.makedirs(os.path.expandvars(directory), exist_ok=True)
@@ -226,6 +295,7 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
             # 'source' and the module commands a setup script uses are bash
             # builtins, and /bin/sh is dash on some systems.
             executable="/bin/bash",
+            env=environment,
             capture_output=True,
             timeout=timeout,
             check=False,
@@ -341,17 +411,24 @@ class GlobusComputes:
         The output folder is a host path and becomes a container path here,
         and the logs go in a folder inside it, so one run's files stay
         together.
+
+        A source ending in a slash is a folder, and the file it holds is
+        named on the compute node. The job carries the folder as the host
+        sees it, to be read, and as the container sees it, to name the file
+        inside it.
         """
         name = source_path.rstrip("/").rsplit("/", 1)[-1]
+        source = _inside(source_path, self.bind_source, self.bind_target)
+        folder = source_path.endswith("/")
         out = _inside(output_path, self.bind_source, self.bind_target).rstrip("/") + "/"
         logs = f"{out}logs/"
 
         args: dict[str, object] = dict(settings)
-        args["file-name"] = _inside(source_path, self.bind_source, self.bind_target)
+        args["file-name"] = _FOUND if folder else source
         args["out-path-name"] = out
         args["logs-home"] = logs
 
-        return {
+        job: dict[str, Any] = {
             "name": label or name,
             "command": self._command(args),
             "image": self.image,
@@ -363,6 +440,14 @@ class GlobusComputes:
                 _outside(logs, self.bind_source, self.bind_target),
             ],
         }
+        if folder:
+            job["input"] = {
+                "folder": source_path,
+                "inside": source.rstrip("/") + "/",
+                "suffix": DATA_FILE_SUFFIX,
+                "variable": INPUT_FILE_VARIABLE,
+            }
+        return job
 
     def _command(self, args: Mapping[str, object]) -> str:
         argv = [
@@ -378,11 +463,15 @@ class GlobusComputes:
             "tomocupy",
             DEFAULT_SUBCOMMAND,
         ]
+        tokens = [shlex.quote(token) for token in argv]
         for flag, value in args.items():
-            argv.append("--" + str(flag).lstrip("-").replace("_", "-"))
-            argv.append(_as_token(value))
+            tokens.append(shlex.quote("--" + str(flag).lstrip("-").replace("_", "-")))
+            if value is _FOUND:
+                tokens.append(f'"${INPUT_FILE_VARIABLE}"')
+            else:
+                tokens.append(shlex.quote(_as_token(value)))
 
-        command = " ".join(shlex.quote(token) for token in argv)
+        command = " ".join(tokens)
         if self.setup_env:
             return f"source {shlex.quote(self.setup_env)} && {command}"
         return command
@@ -422,13 +511,18 @@ def _outside(container_path: str, bind_source: str, bind_target: str) -> str:
 
 
 def _why(result: Mapping[str, Any]) -> str:
-    """The shortest honest account of a reconstruction that did not succeed."""
+    """The shortest honest account of a reconstruction that did not succeed.
+
+    A result with no exit code is a command the compute node refused to
+    start, and saying it exited would send a reader to a log nothing wrote.
+    """
     said = result.get("error") or ""
     tail = (result.get("stderr") or "").strip().splitlines()
     if tail:
         said = f"{said} {tail[-1]}" if said else tail[-1]
     code = result.get("returncode")
-    return f"exited {code}: {said}".strip() if said else f"exited {code}"
+    how = "not run" if code is None else f"exited {code}"
+    return f"{how}: {said}".strip() if said else how
 
 
 def _configurations() -> Mapping[str, Mapping[str, object]]:

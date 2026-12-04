@@ -91,8 +91,9 @@ used written down in some configuration. A setting a run needs belongs
 in its configuration first.
 
 `file-name`, `out-path-name` and `logs-home` are refused here, because a
-run works them out: the input inside its place, the output folder inside
-the same place, and a `logs` folder inside the output.
+run works them out: the input inside its place, or the one data file in an
+input folder, the output folder inside the same place, and a `logs` folder
+inside the output.
 
 ## Places on the compute host
 
@@ -101,6 +102,27 @@ A place is the folder a move lands data in, seen from the compute host.
 names one with `at`. Every place has to sit inside `BIND_SOURCE`, because
 the container sees nothing else; one outside it stops the engine being
 built rather than producing jobs that cannot find their input.
+
+## A folder as the input
+
+A step's input is a file, or a folder ending in a slash. A plan names
+every path before its first step runs, and a scan server names a scan's
+file only while it runs, so a plan can name the folder a scan lands in
+and not the file. A folder is how it says so.
+
+The folder has to hold exactly one data file: a regular file directly
+inside it whose name ends in `.h5`. Subfolders, dot files and every other
+name are passed over, so a sidecar a scan server saves beside its file is
+not counted. Only the compute node can read the folder, so that is where
+it is read, before tomocupy starts. A folder holding none or several is
+refused with the names found, and the step reports that reason. The one
+file reaches tomocupy through `CORA_INPUT_FILE`, which the remote function
+sets for the command alone and which no unit sets.
+
+An output folder may not be the input folder, sit inside it or hold it.
+The engine refuses that from the paths alone, before anything is
+submitted, so what a move landed stays what was moved and a second run
+never finds the first one's output among its input.
 
 ## Container paths and host paths are not the same path
 
@@ -121,7 +143,11 @@ work went, not a failure, and resolving it later is the watcher's job.
 
 The submission path. Everything in `conductor.adapters.globus_process`
 is covered against a double, because the adapter imports nothing and
-needs no network. This file does need one, plus a credential and an
-allocation, so what it does is checked by running it rather than by the
-suite. Keep the logic here thin for that reason: anything worth a test
-belongs on the other side of the seam.
+needs no network. Submitting from this file does need one, plus a
+credential and an allocation, so that part is checked by running it
+rather than by the suite. What lies on either side of it is tested: the
+job this file renders, with its compute library stood in for, and the
+remote function, rebuilt from its source the way the service rebuilds it
+and run against a folder on local disk. Keep the logic here thin all the
+same: anything worth a test that can sit on the other side of the seam
+belongs there.

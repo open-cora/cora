@@ -304,6 +304,15 @@ enum = ["19-bm", "alcf"]
 # log beside them. Both paths start below the place's root, as a move's
 # does, and the engine refuses whatever else could climb out of it.
 #
+# The input is a file, or a folder ending in a slash that holds exactly
+# one data file, a name ending in .h5 directly inside it. A plan names
+# every path before its first step runs and a scan names its file only
+# while it runs, so a plan names the folder a scan lands in. The compute
+# host counts what the folder holds before anything runs and refuses none
+# or several, and the engine refuses an output folder that is the input
+# folder, holds it or sits inside it. The pattern below cannot say any of
+# this, and changing it would mean a second definition of the operation.
+#
 # `config` and `at` are patterns and not lists, for the reason given
 # above: a list here would be frozen into the operation, and the next
 # setup or place would need a second definition. The keeper refuses a

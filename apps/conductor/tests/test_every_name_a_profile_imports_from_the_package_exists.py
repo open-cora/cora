@@ -1,10 +1,11 @@
 """Every name a profile under `infra/` imports from this package, against what the package defines.
 
-A profile is imported by the entrypoint on a host and by nothing in this
-suite, because each one imports a service library the suite does not
-need. So a rename inside the package can leave a profile importing a
-module or a name that no longer exists while every lane stays green, and
-the first to notice is a conductor that will not start. That happened
+A profile is imported by the entrypoint on a host, and this suite loads
+one at most, with its service library stood in for, because each imports
+a library the suite does not need. So a rename inside the package can
+leave a profile importing a module or a name that no longer exists while
+every lane stays green, and the first to notice is a conductor that will
+not start. That happened
 when the compute adapter's module was renamed: only a type checker run by
 hand on the profile caught it.
 
