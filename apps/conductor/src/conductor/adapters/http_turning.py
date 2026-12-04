@@ -10,7 +10,7 @@ execution the first already asked about, so nothing here coordinates.
 
     pursuits      GET  /pursuits?status=Running
                   GET  /pursuits/{pursuit_id}
-    ended         GET  /executions?beamline=&status=Ended
+    ended         GET  /executions/{execution_id}
     answered      GET  /inquiries/{inquiry_id}
     open_round    POST /pursuits/{pursuit_id}/rounds
     close_round   POST /pursuits/{pursuit_id}/rounds/{index}/close
@@ -21,6 +21,11 @@ outstanding from one already answered. The detail read is where the rounds
 are, so each running pursuit costs one more request. That is affordable
 because pursuits are few and long-lived, which is the opposite of how
 executions behave, and it is why the listing is right to leave them out.
+
+`ended` reads one execution rather than a listing, because a pass waits
+on exactly one, the execution its pursuit dispatched, and no listing is
+narrowed to one id. The read brings the execution's steps along, which
+this does not use. Its status is the whole answer.
 
 ## Why an answered inquiry is one with a conclusion
 
@@ -43,8 +48,12 @@ working rather than an oversight.
 The record refuses a second round about one execution with a conflict, and
 this returns nothing rather than raising. A driver that crashed between
 opening a round and hearing about it comes back, tries the same execution
-and is told no, which is the retry guard doing its job. Every other
-refusal raises, because none of them is a race this driver lost.
+and is told no, which is the retry guard doing its job.
+
+A pursuit that has stopped, been held or spent a budget is refused with the
+same conflict, so it returns the same nothing. Which of these it was is
+said only in the refusal's prose, and nothing here reads prose. Any other
+refusal raises.
 """
 
 from __future__ import annotations
@@ -120,7 +129,7 @@ RUNNING: Final = "Running"
 ENDED: Final = "Ended"
 
 PAGE: Final = "100"
-"""How many rows a listing is asked for, which is the most the keeper serves.
+"""How many rows the pursuit listing is asked for, which is the most the keeper serves.
 
 One page and no cursor. A facility with more running pursuits than this
 has a different problem from the one this driver solves, and a loop that
@@ -152,20 +161,10 @@ class HttpTurning:
         page = self._get("/pursuits", params={"status": RUNNING, "limit": PAGE})
         return [self._pursuit(str(row["pursuit_id"])) for row in page.get("items", [])]
 
-    def ended(self, beamline: str) -> Sequence[str]:
-        """Executions at one beamline that have finished, oldest first.
-
-        The listing answers newest first, the way every listing here does,
-        and this reverses it. A pursuit observes what happened in the
-        order it happened, and a driver handed the newest first would
-        advance on the latest scan and never reach the one before it.
-        """
-        page = self._get(
-            "/executions",
-            params={"beamline": beamline, "status": ENDED, "limit": PAGE},
-        )
-        rows = page.get("items", [])
-        return [str(row["execution_id"]) for row in reversed(rows)]
+    def ended(self, execution_id: str) -> bool:
+        """Whether this execution has finished, as the execution itself says."""
+        execution = self._get(f"/executions/{execution_id}", params={})
+        return execution.get("status") == ENDED
 
     def answered(self, inquiry_id: str) -> bool:
         """Whether a thinker has concluded on this inquiry yet."""
@@ -203,13 +202,15 @@ class HttpTurning:
         detail = self._get(f"/pursuits/{pursuit_id}", params={})
         return Pursuit(
             pursuit_id=pursuit_id,
-            beamline=str(detail["beamline"]),
             rounds=tuple(
                 Round(
                     index=int(turn["index"]),
                     execution_id=str(turn["execution_id"]),
                     inquiry_id=str(turn["inquiry_id"]),
                     outcome=None if turn.get("outcome") is None else str(turn["outcome"]),
+                    dispatched_id=(
+                        None if turn.get("dispatched_id") is None else str(turn["dispatched_id"])
+                    ),
                 )
                 for turn in detail.get("rounds", [])
             ),

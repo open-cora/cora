@@ -11,6 +11,28 @@ This is that something, split the way everything else here is split. The
 Protocol says what a driver needs of the record; `turn_once` says what one
 pass does with it; neither knows how either reaches the other.
 
+## What a round observes
+
+The execution the round before it dispatched, and nothing else. A pursuit
+observes the work it caused, so a pass waits for that one execution to end
+and asks about it, and never looks at what else has ended at the beamline.
+
+Anything wider forks the loop. A driver that asked about every execution
+ending at the beamline would put a question about a person's scan, or
+about another pursuit's work, and an answer proposing something there
+starts a second line of work inside one pursuit that never rejoins the
+first. Both then spend one budget. A pursuit started at a beamline with a
+past would also begin on that past, oldest first, and reach its own work
+only after it.
+
+What a pursuit observes first is not a driver's to choose. Its first
+round, and the first after it is resumed, are left to whoever started or
+resumed it, who names the execution to go on from. That choice decides what
+the first answer is about, which makes it a person's call in the way the
+goal and the scopes are, and a driver that made it would be choosing what
+an authorization acts on. So a pursuit nobody has opened a round for is
+left alone, and dispatches nothing.
+
 ## Why a pass carries no state
 
 The thing driving a pursuit has to survive being restarted and being
@@ -21,10 +43,10 @@ got to in order to use it.
 
 So a pass reads a pursuit and decides from what it reads. An open round is
 one whose outcome is not set, which the record now says out loud. The
-executions a pursuit has already asked about are the ones its rounds name.
-Both come off the same read, so two drivers looking at one pursuit reach
-the same conclusion, and the loser of any race is refused by the record
-rather than by anything arranged here.
+execution to wait for is the one its latest round dispatched, which the
+same read names. Both come off one read, so two drivers looking at one
+pursuit reach the same conclusion, and the loser of any race is refused by
+the record rather than by anything arranged here.
 
 ## Why it closes before it opens
 
@@ -60,12 +82,17 @@ class Round:
     is the whole of how a driver tells where the loop is. A count of
     rounds cannot tell a question still outstanding from one already
     acted on, because both leave the pursuit running.
+
+    `dispatched_id` is the work an advancing answer became, and unset on
+    every other round. It is what the next round observes once it has
+    ended, which is why a driver reads it at all.
     """
 
     index: int
     execution_id: str
     inquiry_id: str
     outcome: str | None = None
+    dispatched_id: str | None = None
 
     @property
     def is_open(self) -> bool:
@@ -75,16 +102,17 @@ class Round:
 
 @dataclass(frozen=True, slots=True)
 class Pursuit:
-    """One authorization, in as much of it as a driver needs.
+    """One authorization, in as much of it as a driver needs, which is its rounds.
 
-    Not the goal, the scopes or the budget. A driver states none of them
-    and may not: they are read off the record when a round closes, by the
-    handler that applies them. Carrying them here would be a copy of a
-    permission, which is the one thing this process must not hold.
+    Not the goal, the scopes, the budget or the beamline. A driver states
+    none of them and may not: they are read off the record when a round
+    closes, by the handler that applies them. Carrying them here would be
+    a copy of a permission, which is the one thing this process must not
+    hold. Not even the beamline is needed to find the next thing to ask
+    about, because that is the execution the pursuit itself dispatched.
     """
 
     pursuit_id: str
-    beamline: str
     rounds: tuple[Round, ...] = ()
 
 
@@ -104,12 +132,15 @@ class Turning(Protocol):
         """Every pursuit still authorized to advance, with its rounds."""
         ...
 
-    def ended(self, beamline: str) -> Sequence[str]:
-        """Executions at one beamline that have finished, oldest first.
+    def ended(self, execution_id: str) -> bool:
+        """Whether this execution has finished.
 
-        Oldest first because a pursuit observes what happened in the order
-        it happened. A newest-first listing would have a busy beamline
-        advance on its most recent scan and never reach the one before.
+        One execution rather than a listing, because a pass waits on
+        exactly one: the one its pursuit's latest round dispatched.
+
+        Parked is not finished. A walk that stopped at a step still running
+        somewhere else is coming back to finish, and a question put then
+        would be about half of what was dispatched.
         """
         ...
 
@@ -120,10 +151,12 @@ class Turning(Protocol):
     def open_round(self, pursuit_id: str, execution_id: str) -> str | None:
         """Ask about one execution, and say which inquiry carries the question.
 
-        `None` where the record refused because this pursuit has already
-        asked about that execution. That is the retry guard working rather
-        than a fault, and it is what a second driver sees when it loses a
-        race it did not know it was in.
+        `None` where the record refused the round, whichever reason it gave:
+        this pursuit has already asked about that execution, or it has
+        stopped, been held or spent a budget. The first is the retry
+        guard working rather than a fault, and it is what a second driver
+        sees when it loses a race it did not know it was in. `None` does
+        not say which it was.
         """
         ...
 
@@ -134,7 +167,7 @@ class Turning(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Opened:
-    """A question was put about an execution nothing had asked about."""
+    """A question was put about the work the latest round dispatched."""
 
     pursuit_id: str
     execution_id: str
@@ -160,29 +193,64 @@ class Waited:
 
 
 @dataclass(frozen=True, slots=True)
+class Watched:
+    """The work the latest round dispatched has not ended, so there is nothing to ask yet."""
+
+    pursuit_id: str
+    execution_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class Idled:
-    """Nothing to ask about: every ended execution has been observed."""
+    """Nothing to ask about until somebody opens a round.
+
+    The pursuit has no round yet, or its latest round did not advance,
+    which on a running pursuit means it was held and has been resumed.
+    Either way it has no work of its own to observe, and what it observes
+    next is named by whoever opens its next round.
+    """
 
     pursuit_id: str
 
 
-Turn = Opened | Settled | Waited | Idled
+@dataclass(frozen=True, slots=True)
+class Rejected:
+    """The record would not open a round about the work this pursuit dispatched.
+
+    Another driver may have asked first, and then the next pass finds that
+    round open. The pursuit may have stopped or been held since it was
+    read. Or it may have spent a budget, which leaves it running, so it is
+    refused again on every pass.
+    """
+
+    pursuit_id: str
+    execution_id: str
+
+
+Turn = Opened | Settled | Waited | Watched | Idled | Rejected
 """What one pass over one pursuit did.
 
-Four outcomes and not a boolean, because a caller logging this wants to
-tell a loop that is waiting on a thinker from one that has run out of
-work. Both are quiet and only one of them will move again on its own.
+Six outcomes and not a boolean, because a caller logging this wants to
+tell a loop that is waiting from one that cannot go on without somebody.
+Waited and Watched move again on their own, once a thinker answers or the
+dispatched work ends. Idled does not: nothing moves it until a person
+opens a round.
 """
 
 
 def turn_once(turning: Turning, pursuit: Pursuit) -> Turn:
     """Move one pursuit on by at most one step.
 
-    Closes an outstanding round when its answer has landed, and otherwise
-    asks about the oldest ended execution this pursuit has not asked
-    about. Does nothing else, and in particular does not loop: a caller
-    that wants the pursuit driven to a standstill calls again, which is
-    also what a caller that crashed does when it comes back.
+    Closes an outstanding round when its answer has landed. Otherwise asks
+    about the execution the latest round dispatched, once that has ended,
+    and about nothing else. Does nothing else, and in particular does not
+    loop: a caller that wants the pursuit driven to a standstill calls
+    again, which is also what a caller that crashed does when it comes
+    back.
+
+    The latest round is the one with the highest index rather than the
+    last in the list. The number is a fact the record states, and a
+    position is only a fact about how one read happened to arrive.
     """
     waiting = next((turn for turn in pursuit.rounds if turn.is_open), None)
     if waiting is not None:
@@ -196,19 +264,20 @@ def turn_once(turning: Turning, pursuit: Pursuit) -> Turn:
             dispatched_id=closed.dispatched_id,
         )
 
-    observed = {turn.execution_id for turn in pursuit.rounds}
-    for execution_id in turning.ended(pursuit.beamline):
-        if execution_id in observed:
-            continue
-        inquiry_id = turning.open_round(pursuit.pursuit_id, execution_id)
-        if inquiry_id is None:
-            continue
-        return Opened(
-            pursuit_id=pursuit.pursuit_id,
-            execution_id=execution_id,
-            inquiry_id=inquiry_id,
-        )
-    return Idled(pursuit_id=pursuit.pursuit_id)
+    latest = max(pursuit.rounds, key=lambda turn: turn.index, default=None)
+    if latest is None or latest.dispatched_id is None:
+        return Idled(pursuit_id=pursuit.pursuit_id)
+    dispatched = latest.dispatched_id
+    if not turning.ended(dispatched):
+        return Watched(pursuit_id=pursuit.pursuit_id, execution_id=dispatched)
+    inquiry_id = turning.open_round(pursuit.pursuit_id, dispatched)
+    if inquiry_id is None:
+        return Rejected(pursuit_id=pursuit.pursuit_id, execution_id=dispatched)
+    return Opened(
+        pursuit_id=pursuit.pursuit_id,
+        execution_id=dispatched,
+        inquiry_id=inquiry_id,
+    )
 
 
 __all__ = [
@@ -216,10 +285,12 @@ __all__ = [
     "Idled",
     "Opened",
     "Pursuit",
+    "Rejected",
     "Round",
     "Settled",
     "Turn",
     "Turning",
     "Waited",
+    "Watched",
     "turn_once",
 ]
