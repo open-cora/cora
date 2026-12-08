@@ -88,6 +88,7 @@ back, put forward together.
     it ended on a process or its move back, an objective  ->  Stop
     it ended on a process or its move back, no objective  ->  Abstain
     not exactly one active operation under each name      ->  Refer
+    a pursuit asked and grants no compute place to use    ->  Refer
     otherwise                                             ->  Propose the plan
 ```
 
@@ -98,6 +99,12 @@ back, put forward together.
                                                          output analysis/runs/<id>_rec/
     move     path analysis/runs/<id>_rec/    from alcf   to 19-bm
 ```
+
+That plan is for a question no pursuit put. When a pursuit asked, the plan
+processes at the first compute place the pursuit grants that it may also
+move data to, or at the beamline's own place with no move at all, and a
+pursuit granting no such place is referred. Where a deployment can process
+is a fact of its host, carried by the pursuit, and never written here.
 
 The beamline's place is rooted at the experiment's folder, where the scans
 and the reconstructions sit in two folders beside each other, so the scan is

@@ -150,7 +150,7 @@ def test_the_shipped_profile_loads_by_the_dotted_path_a_deployment_writes() -> N
     assert _loaded() is not None
 
 
-def test_a_clean_execution_at_the_beamline_is_answered_with_collect_move_process_and_back() -> None:
+def test_a_clean_execution_no_pursuit_asked_about_is_processed_at_alcf_and_carried_back() -> None:
     said = _proposed(_loaded(), _case(_set(0)))
 
     assert said.runs == (
