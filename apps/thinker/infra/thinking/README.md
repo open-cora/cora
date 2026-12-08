@@ -114,6 +114,30 @@ The processing is handed the scan's folder, because the file in it is the
 detector's to name and is not known before the scan. A processing that
 takes only a file breaks there, and the first rule refers that.
 
+### After a failure
+
+A broken step is not always referred. When a pursuit asked the question
+and the conductor named what kind of failure broke the step, the chain
+tries what the pursuit grants first:
+
+```
+    no pursuit asked, or the cause names no kind    ->  Refer, as before
+    access refused                                  ->  Refer, access-refused
+    a third failure of one kind in this pursuit     ->  Refer, out-of-tries
+    no granted compute place left untried           ->  Refer, place-unavailable
+    input unusable                                  ->  Propose the plan again
+    a place unavailable, no scan taken yet          ->  Refer, place-unavailable
+    a place unavailable                             ->  Propose the scan onward
+```
+
+The word after each is the grounds the answer carries. Unusable input is
+scanned again into a fresh folder. An unavailable place is replaced by the
+next compute place the pursuit grants that it has not already found
+unavailable, and the scan already taken is moved there and processed, or
+processed where it is when that place is the beamline's own. The kinds are
+read from the conductor's class names, spelled in the kinds module beside this one, which a check
+in the development tree compares with the conductor's own table.
+
 The beamline, places, operations, setups and parameter names are literals,
 and a check in the development tree that holds the facility's descriptors
 compares each with the descriptor it copies. That check cannot live here,

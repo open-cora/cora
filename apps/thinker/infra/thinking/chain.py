@@ -15,7 +15,8 @@ procedure, rather than anybody's judgement.
 ## The chain
 
 ```
-    any step broken, or an engine that aborted or failed  ->  Refer
+    a step broken, as a kind the pursuit can work around   ->  see below
+    any other step broken, or an engine aborted or failed  ->  Refer
     the execution ended with steps it never reached       ->  Refer
     steps not reached and the execution still open        ->  Abstain
     the execution ran at another beamline                 ->  Abstain
@@ -31,6 +32,36 @@ somewhere else and the engine has since said it completed. That is the
 reading a conductor makes before it walks on from such a step. A step
 refused, skipped, or left going with no word since is referred rather
 than read as an ending, because none of those is the plan having run.
+
+## After a failure
+
+A conductor names what kind of failure broke a step, and the pursuit that
+asked says what else is allowed. Between them they decide what is tried,
+and only the first broken step is read, because a walk stops there.
+
+```
+    no pursuit asked, or the cause names no kind    ->  Refer, as above
+    access refused                                  ->  Refer, access-refused
+    a third failure of one kind in this pursuit     ->  Refer, out-of-tries
+    another beamline, or not one operation per name ->  Abstain, or Refer
+    no granted compute place left untried           ->  Refer, place-unavailable
+    input unusable                                  ->  Propose the plan again
+    a place unavailable, no scan taken yet          ->  Refer, place-unavailable
+    a place unavailable                             ->  Propose the scan onward
+```
+
+The word after each is the answer's grounds. A compute place is tried in
+the order the pursuit grants them, passing over every place this pursuit
+has already found unavailable and every place other than the beamline's
+that it does not also grant as a place to move data to. Processing at the
+beamline's own place needs no move, because the scan is already there.
+
+Input that could not be used is a scan to take again, into a fresh folder
+named for the execution that failed. A place that was unavailable is not:
+the scan that was taken is carried to the next place and processed there,
+found through whichever step of the failed plan names its folder at the
+beamline. Two tries per kind, then a person, with each execution's
+failure listed in the answer.
 
 ## The plan
 
@@ -85,6 +116,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
+from kinds import ACCESS_REFUSED, INPUT_UNUSABLE, PLACE_UNAVAILABLE, kind_of
 from outcomes import COMPLETED, DONE, HANDED_OFF, ended_badly, faulted
 from setups import CONFIG
 
@@ -95,6 +127,7 @@ if TYPE_CHECKING:
 
     from thinker.case import Case, Step
     from thinker.conclusions import Conclusion
+    from thinker.pursuit import Pursuit
     from thinker.seams import Concluding, Gathering
 
 RUN: Final = "run"
@@ -135,6 +168,17 @@ PROCESSED: Final = "_rec"
 ACTIVE: Final = "Active"
 """The record's word for an operation a run may still cite."""
 
+TRIES: Final = 2
+"""How many times one pursuit tries an alternative for one kind of failure.
+
+The third failure of a kind refers the pursuit to a person with what each
+execution failed as, rather than spending more beam time or compute on a
+cause the alternatives have not cured.
+"""
+
+OUT_OF_TRIES: Final = "out-of-tries"
+"""The grounds an answer gives when that limit is what stopped it."""
+
 PLACE: Final = "place"
 """The scheme custody files an address at a place under, as place:path."""
 
@@ -153,13 +197,7 @@ class Chain:
         """Say what should happen next, given what happened."""
         broken = [step for step in case.steps if faulted(step)]
         if broken:
-            return Refer(
-                said=(
-                    f"{len(broken)} of {len(case.steps)} steps did not go well: "
-                    f"{_listed(broken)}. Somebody should read the record before "
-                    "anything more is put forward here."
-                )
-            )
+            return self._after_failure(case, broken)
 
         unreached = case.unreached()
         if unreached and case.ended:
@@ -199,13 +237,117 @@ class Chain:
                 )
             )
 
-        named = {name: self.gathering.operations(name) for name in (COLLECT, MOVE, PROCESS)}
         runs = [step for step in case.steps if step.asked.get("kind") == RUN]
-        processes = {str(row.get("operation_id")) for row in named[PROCESS]}
+        processes = {str(row.get("operation_id")) for row in self.gathering.operations(PROCESS)}
         if runs and str(runs[-1].asked.get("operation_id")) in processes:
             return _ended(case, runs[-1])
 
-        active = {name: _active(rows) for name, rows in named.items()}
+        operations = self._operations()
+        if isinstance(operations, Refer):
+            return operations
+
+        scanned, processed = _folders(case.execution_id)
+        return Propose(
+            runs=_plan(operations, case.execution_id, COMPUTE),
+            said=(
+                f"Every step finished at {BEAMLINE}. Putting forward a scan there "
+                f"into {scanned}, its move to {COMPUTE}, and its processing there "
+                f"into {processed}, as one plan."
+            ),
+        )
+
+    def _after_failure(self, case: Case, broken: Sequence[Step]) -> Conclusion:
+        """Try what the pursuit grants for the failure's kind, or refer.
+
+        Only the first broken step is read for a kind, because the walk
+        stops at the first failure and anything broken after it was
+        reported by an engine, which names no kind.
+        """
+        failed = broken[0]
+        kind = kind_of(failed)
+        if case.pursuit is None or kind is None:
+            return _referred(case, broken)
+        if kind == ACCESS_REFUSED:
+            return Refer(
+                said=(
+                    f"Step {failed.index} was refused access{_at(failed)}, which only a "
+                    "person can grant. Nothing more is put forward until somebody does."
+                ),
+                grounds=ACCESS_REFUSED,
+            )
+        tries = _tries(case, kind)
+        if tries > TRIES:
+            return Refer(
+                said=(
+                    f"Step {failed.index} failed as {kind} for the {_nth(tries)} time in "
+                    f"this pursuit, past the {TRIES} tries this profile makes for one "
+                    f"kind. {_history(case)}"
+                ),
+                grounds=OUT_OF_TRIES,
+            )
+
+        beamline = self.gathering.execution(case.execution_id).get("beamline")
+        if beamline != BEAMLINE or case.pursuit.beamline != BEAMLINE:
+            return Abstain(
+                said=(
+                    f"The execution ran at {beamline!r} for a pursuit at "
+                    f"{case.pursuit.beamline!r}, and this chain is written for the "
+                    f"places at {BEAMLINE}, so there is nothing here it can try."
+                )
+            )
+        operations = self._operations()
+        if isinstance(operations, Refer):
+            return operations
+
+        place = _alternative(case.pursuit, _failed_places(case))
+        if place is None:
+            return Refer(
+                said=(
+                    f"Step {failed.index} failed as {kind}, and the pursuit grants no "
+                    "compute place that has not already been unavailable to it: "
+                    f"{', '.join(case.pursuit.compute_places) or 'none at all'}."
+                ),
+                grounds=PLACE_UNAVAILABLE,
+            )
+
+        if kind == INPUT_UNUSABLE:
+            scanned, processed = _folders(case.execution_id)
+            return Propose(
+                runs=_plan(operations, case.execution_id, place),
+                said=(
+                    f"Step {failed.index} could not use what it was handed, so the scan "
+                    f"is taken again at {BEAMLINE} into {scanned} and processed at "
+                    f"{place} into {processed}. This is try {tries} of {TRIES} for "
+                    f"{kind}."
+                ),
+                grounds=INPUT_UNUSABLE,
+            )
+
+        scanned = _scanned(case)
+        if scanned is None:
+            return Refer(
+                said=(
+                    f"Step {failed.index} found{_at(failed)} unavailable before any scan "
+                    f"was taken at {BEAMLINE}, and a scan has no other place to be taken."
+                ),
+                grounds=PLACE_UNAVAILABLE,
+            )
+        processed = _folders(case.execution_id)[1]
+        return Propose(
+            runs=_onward(operations, scanned, processed, place),
+            said=(
+                f"Step {failed.index} found{_at(failed)} unavailable. The scan in "
+                f"{scanned} is processed at {place} instead, into {processed}, "
+                f"without scanning again. This is try {tries} of {TRIES} for {kind}."
+            ),
+            grounds=PLACE_UNAVAILABLE,
+        )
+
+    def _operations(self) -> dict[str, str] | Refer:
+        """The one active operation under each name a plan needs, or the refusal to guess."""
+        active = {
+            name: _active(self.gathering.operations(name)) for name in (COLLECT, MOVE, PROCESS)
+        }
         unclear = {name: found for name, found in active.items() if len(found) != 1}
         if unclear:
             counted = ", ".join(f"{name} has {len(found)}" for name, found in unclear.items())
@@ -216,16 +358,129 @@ class Chain:
                     "is not this profile's to guess."
                 )
             )
+        return {name: found[0] for name, found in active.items()}
 
-        scanned, processed = _folders(case.execution_id)
-        return Propose(
-            runs=_plan({name: found[0] for name, found in active.items()}, case.execution_id),
-            said=(
-                f"Every step finished at {BEAMLINE}. Putting forward a scan there "
-                f"into {scanned}, its move to {COMPUTE}, and its processing there "
-                f"into {processed}, as one plan."
-            ),
+
+def _referred(case: Case, broken: Sequence[Step]) -> Refer:
+    """The answer for a failure nothing here knows what to try for."""
+    return Refer(
+        said=(
+            f"{len(broken)} of {len(case.steps)} steps did not go well: "
+            f"{_listed(broken)}. Somebody should read the record before "
+            "anything more is put forward here."
         )
+    )
+
+
+def _observed(case: Case) -> list[Case]:
+    """Every execution the pursuit has observed, earliest first, this one last."""
+    pursuit = case.pursuit
+    earlier = [] if pursuit is None else [turn.observed for turn in pursuit.earlier()]
+    return [*(seen for seen in earlier if seen is not None), case]
+
+
+def _first_failure(seen: Case) -> Step | None:
+    """The step an execution's walk stopped on, if it stopped on one."""
+    return next((step for step in seen.steps if faulted(step)), None)
+
+
+def _tries(case: Case, kind: str) -> int:
+    """How many executions in this pursuit, this one included, failed first as this kind."""
+    return sum(
+        1
+        for seen in _observed(case)
+        if (failed := _first_failure(seen)) is not None and kind_of(failed) == kind
+    )
+
+
+def _failed_places(case: Case) -> set[str]:
+    """Every place this pursuit has found unavailable, this execution included."""
+    found: set[str] = set()
+    for seen in _observed(case):
+        failed = _first_failure(seen)
+        if failed is not None and kind_of(failed) == PLACE_UNAVAILABLE:
+            place = _place(failed)
+            if place is not None:
+                found.add(place)
+    return found
+
+
+def _alternative(pursuit: Pursuit, failed: set[str]) -> str | None:
+    """The first compute place the pursuit grants that has not been unavailable.
+
+    In the pursuit's own order, which is the order whoever started it
+    named them in. A place other than the beamline's needs the scan moved
+    there, so it has to be granted as a place to move to as well.
+    """
+    for place in pursuit.compute_places:
+        if place in failed:
+            continue
+        if place != HOME and place not in pursuit.places:
+            continue
+        return place
+    return None
+
+
+def _parameters(step: Step) -> Mapping[str, object]:
+    """A run's parameters, or nothing for a step that is not a run."""
+    parameters = step.asked.get("parameters")
+    if not isinstance(parameters, dict):
+        return {}
+    return cast("Mapping[str, object]", parameters)
+
+
+def _place(step: Step) -> str | None:
+    """The place a run reached for: where a move went, or where anything else ran."""
+    parameters = _parameters(step)
+    reached = parameters.get(TO) if TO in parameters else parameters.get(AT)
+    return reached if isinstance(reached, str) else None
+
+
+def _at(step: Step) -> str:
+    """Where a step reached, as a phrase for a `said`, or nothing if it named nowhere."""
+    place = _place(step)
+    return "" if place is None else f" at {place}"
+
+
+def _scanned(case: Case) -> str | None:
+    """The folder at the beamline's place a scan in this execution wrote, if any step names one.
+
+    A collect names it as its output, a move from the beamline as its
+    path, and a process at the beamline as its input. A plan put forward
+    after a place was unavailable has no collect, so the second and third
+    are how a later try finds the scan the first one took. A collect that
+    did not finish took no scan, and then there is none.
+    """
+    for step in case.steps:
+        parameters = _parameters(step)
+        if parameters.get(AT) == HOME and OUTPUT in parameters and INPUT not in parameters:
+            if not _finished(step):
+                return None
+            found = parameters.get(OUTPUT)
+        elif parameters.get(FROM) == HOME:
+            found = parameters.get(PATH)
+        elif parameters.get(AT) == HOME and INPUT in parameters:
+            found = parameters.get(INPUT)
+        else:
+            continue
+        if isinstance(found, str):
+            return found
+    return None
+
+
+def _nth(count: int) -> str:
+    """A count as an ordinal word, for a `said`."""
+    return {1: "first", 2: "second", 3: "third"}.get(count, f"{count}th")
+
+
+def _history(case: Case) -> str:
+    """What the pursuit's executions failed as, in order, for a person picking it up."""
+    failures = [
+        f"{seen.execution_id} {kind_of(failed) or 'unclassified'}{_at(failed)}"
+        for seen in _observed(case)
+        if (failed := _first_failure(seen)) is not None
+    ]
+    return "Failures so far: " + "; ".join(failures) + "."
 
 
 def _finished(step: Step) -> bool:
@@ -248,17 +503,30 @@ def _folders(observed: str) -> tuple[str, str]:
     return f"{RUNS}/{observed}/", f"{RUNS}/{observed}{PROCESSED}/"
 
 
-def _plan(operations: Mapping[str, str], observed: str) -> tuple[Run, ...]:
-    """The three runs, in the order they are meant to run, every path placed now."""
+def _plan(operations: Mapping[str, str], observed: str, compute: str) -> tuple[Run, ...]:
+    """A scan and what carries it to processing, in order, every path placed now."""
     scanned, processed = _folders(observed)
     return (
         Run(operations[COLLECT], {CONFIG: COLLECTION, AT: HOME, OUTPUT: scanned}),
-        Run(operations[MOVE], {PATH: scanned, FROM: HOME, TO: COMPUTE}),
-        Run(
-            operations[PROCESS],
-            {CONFIG: PROCESSING, AT: COMPUTE, INPUT: scanned, OUTPUT: processed},
-        ),
+        *_onward(operations, scanned, processed, compute),
     )
+
+
+def _onward(
+    operations: Mapping[str, str], scanned: str, processed: str, compute: str
+) -> tuple[Run, ...]:
+    """The scan's move to where it is processed, and the processing there.
+
+    No move when it is processed at the beamline's own place, because the
+    scan is already there.
+    """
+    process = Run(
+        operations[PROCESS],
+        {CONFIG: PROCESSING, AT: compute, INPUT: scanned, OUTPUT: processed},
+    )
+    if compute == HOME:
+        return (process,)
+    return (Run(operations[MOVE], {PATH: scanned, FROM: HOME, TO: compute}), process)
 
 
 def _ended(case: Case, process: Step) -> Conclusion:
