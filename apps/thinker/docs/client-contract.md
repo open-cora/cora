@@ -15,7 +15,7 @@ carries no copy of it, because a thinker never speaks to an engine. It reads
 records the keeper already holds and writes one the keeper already has a place for,
 which is the whole of its contract.
 
-## Nine routes, seven verbs
+## Eleven routes, eight verbs
 
 | verb | route | what it is for |
 | --- | --- | --- |
@@ -24,11 +24,23 @@ which is the whole of its contract.
 | read | `GET /procedures/{procedure_id}` | what the steps were, which the execution's record does not say |
 | read | `GET /setups/{setup_id}?revision=` | the settings a step was pinned to, which neither of the other two holds |
 | read | `GET /datasets?step_id=` | what custody recorded against each step, which none of the three holds |
+| pursuit | `GET /pursuits?inquiry_id=&limit=1` | find the pursuit whose round put the question, if one did |
+| pursuit | `GET /pursuits/{pursuit_id}` | what that pursuit allows, what it has spent, and every round it opened |
 | ask | `POST /inquiries` | put a question, when this thinker is the one asking |
 | question | `GET /inquiries/{inquiry_id}` | read back a question somebody else put |
 | claim | `POST /inquiries/{inquiry_id}/claim` | say this thinker has it, and hear whether it does |
 | answer | `POST /inquiries/{inquiry_id}/answer` | write the conclusion, how much was seen, and the grounds when there are some |
 | propose | `POST /plans` | put a plan forward, one run or several, in the order they are meant to run |
+
+A question a pursuit's round put is answered knowing that pursuit, and finding it
+takes two requests: the listing narrowed by the question finds it, and only the
+single read carries its places, its spending and its rounds. An inquiry cannot
+name its pursuit, because the keeper's Counsel context knows nothing of Pursuit,
+so the listing's filter is the only way from one to the other. A keeper that
+predates the filter ignores it and lists the newest pursuit instead, so the
+pursuit read back must hold a round that put the question, and one that does not
+is refused rather than believed. Each earlier round then costs one ordinary read
+of the execution it observed.
 
 Reading is two requests because the keeper answers in two places, and it is right
 that it does: an execution is a traversal and a procedure is the routine traversed,

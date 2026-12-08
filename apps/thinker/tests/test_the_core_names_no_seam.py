@@ -41,7 +41,7 @@ import pytest
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "thinker"
 
-CORE = frozenset({"case", "conclusions", "seams", "think"})
+CORE = frozenset({"case", "conclusions", "pursuit", "seams", "think"})
 """The modules thinking is written in. Standard library and each other."""
 
 ENTRYPOINT = frozenset({"__init__", "__main__"})
@@ -55,7 +55,7 @@ require any adapter's library.
 
 ADAPTERS_DIR = PACKAGE / "adapters"
 
-EXPECTED_CORE_MODULES = 4
+EXPECTED_CORE_MODULES = 5
 """How many files `CORE` should find. Moving one without saying so fails here."""
 
 EXPECTED_ADAPTERS = 1

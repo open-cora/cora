@@ -35,13 +35,13 @@ reasoning excludes.
 ## The pieces
 
 ```
-   the core: four modules, the standard library, and each other
+   the core: five modules, the standard library, and each other
    ---------------------------------------------------------------------
    case.py                            seams.py
      Question    what was asked         Seeking      take
      Reading     the halves, unpaired   Claiming     claim
      Case        the halves, paired     Questioning  ask, read_inquiry
-     Step        one of them            Observing    read
+     Step        one of them            Observing    read, pursuit
      Outcome     every word the         Advising     propose, answer
                  record holds           Gathering      three lookups a case
      Boundary    how much the record                 does not carry
@@ -52,6 +52,11 @@ reasoning excludes.
    conclusions.py                     think.py
      Propose  Stop  Abstain  Refer      think()   one question, start to end
                                         Thought   what came back
+   pursuit.py
+     Pursuit     what a loop allows,
+                 has spent and tried
+     Round       one turn of it, with
+                 the case it observed
 
    the adapter, and the two modules between
    ---------------------------------------------------------------------
@@ -103,6 +108,11 @@ repository, and a deployment's profile builds one.
        |               .unreached()        steps the record does not cover
        |               .ran_to_the_end()   whether every step was reported
        |               .boundary()         how much was visible
+       |
+   recall   Observing.pursuit(inquiry_id) ... Pursuit, or nothing
+       |        for each closed round: assemble(Observing.read(its execution))
+       |        the question's own round is open and carries no case
+       |        -> Case(..., pursuit=Pursuit(grants, spent, rounds))
        |
    do       Concluding.conclude(case)
        |        -> Propose | Stop | Abstain | Refer

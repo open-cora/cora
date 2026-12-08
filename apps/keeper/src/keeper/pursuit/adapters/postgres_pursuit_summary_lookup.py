@@ -1,8 +1,13 @@
 """Read a page of pursuits out of the table a worker maintains.
 
-The Postgres half of the `PursuitSummaryLookup` port. One statement, two
+The Postgres half of the `PursuitSummaryLookup` port. One statement, three
 optional filters and a keyset cursor, which is the shape every list in
 this tree has.
+
+The inquiry filter reads a column the summary does not carry. The table
+keeps every inquiry a pursuit's rounds put so that a pursuit can be found
+by one, and a row hands back none of them, for the reason it carries no
+rounds.
 
 ## Why the status is read rather than derived
 
@@ -20,6 +25,7 @@ either can see the other.
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
 
 from typing import Any
+from uuid import UUID
 
 import asyncpg
 
@@ -34,6 +40,7 @@ SELECT pursuit_id, actor_id, goal, beamline, status, held_for, round_count,
 FROM {PROJECTION_NAME}
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::text IS NULL OR beamline = $2)
+  AND ($6::uuid IS NULL OR $6 = ANY(inquiry_ids))
   AND ($3::timestamptz IS NULL OR (created_at, pursuit_id) < ($3, $4))
 ORDER BY created_at DESC, pursuit_id DESC
 LIMIT $5
@@ -51,6 +58,7 @@ class PostgresPursuitSummaryLookup:
         *,
         status: PursuitStatus | None,
         beamline: str | None,
+        inquiry_id: UUID | None = None,
         limit: int,
         cursor: str | None,
     ) -> PursuitSummaryPage:
@@ -63,6 +71,7 @@ class PostgresPursuitSummaryLookup:
             after[0] if after is not None else None,
             after[1] if after is not None else None,
             limit + 1,
+            inquiry_id,
         )
 
         has_more = len(rows) > limit

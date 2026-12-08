@@ -123,6 +123,7 @@ class PursuitSummaryLookup(Protocol):
         *,
         status: PursuitStatus | None,
         beamline: str | None,
+        inquiry_id: UUID | None = None,
         limit: int,
         cursor: str | None,
     ) -> PursuitSummaryPage:
@@ -138,6 +139,12 @@ class PursuitSummaryLookup(Protocol):
         somebody standing at one needs to see what may dispatch there
         without paging through every other beamline in the facility. It is
         the same question the work intake asks of executions.
+
+        `inquiry_id` narrows to the pursuit one of whose rounds put that
+        question, so a page holds that one pursuit or none. It is how
+        whoever answers a question finds the loop it is answering for,
+        because an inquiry does not name its pursuit: Counsel knows
+        nothing of Pursuit, and a round is where the two meet.
 
         `cursor` continues a previous page and comes from its
         `next_cursor`. A cursor that does not decode raises

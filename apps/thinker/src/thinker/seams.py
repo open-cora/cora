@@ -112,11 +112,12 @@ if TYPE_CHECKING:
 
     from thinker.case import Boundary, Case, Question, Reading
     from thinker.conclusions import Conclusion, Run
+    from thinker.pursuit import Pursuit
 
 
 @runtime_checkable
 class Observing(Protocol):
-    """Reading what an execution was asked to do, and what became of it."""
+    """Reading what an execution was asked to do, what became of it, and the loop that asked."""
 
     def read(self, execution_id: str) -> Reading:
         """Read one execution, and what the procedure behind it asked for.
@@ -134,6 +135,21 @@ class Observing(Protocol):
         one. It arrives with the question, whether that was taken off
         the record or named on a command line, and reaches the case on
         the near side of this seam.
+        """
+        ...
+
+    def pursuit(self, inquiry_id: str) -> Pursuit | None:
+        """Read the pursuit one of whose rounds put this question, if one did.
+
+        None for a question somebody put by hand, which no pursuit is
+        waiting on. Its rounds come back without their cases: reading the
+        execution each one observed is `read`'s work, and doing it here
+        would be a second way to read an execution.
+
+        On this seam rather than one of its own because it reads the same
+        record through the same door, and the section above says when a
+        second reading Protocol earns its place: when a thinker observes
+        something that is not the keeper. A pursuit is in the keeper.
         """
         ...
 

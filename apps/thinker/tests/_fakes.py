@@ -16,6 +16,7 @@ from thinker.conclusions import Abstain, Run
 
 if TYPE_CHECKING:
     from thinker.conclusions import Conclusion
+    from thinker.pursuit import Pursuit
 
 Proposed = tuple[Run, ...]
 """One plan a keeper seam received: its runs, in the order it was given them.
@@ -148,6 +149,12 @@ class RecordingKeeper:
     `walked` and `named` are what the gathering half answers with: the
     execution as the record would hand it back, and the operations held
     under each name. Both default to a record that holds nothing more.
+
+    `pursues` is the pursuit every question was put by, and None, the
+    default, is a question nobody's pursuit put. `executions` answers
+    `read` for the ids it names, so the earlier rounds of a pursuit can be
+    told from the question's own execution, and every other id gets
+    `answers`. `pursued` is what `pursuit` was asked for.
     """
 
     answers: Reading = field(default_factory=a_reading)
@@ -168,6 +175,9 @@ class RecordingKeeper:
     refuses: bool = False
     withholds: bool = False
     proposal_id: str = "proposal-1"
+    pursues: Pursuit | None = None
+    executions: Mapping[str, Reading] = field(default_factory=dict[str, Reading])
+    pursued: list[str] = field(default_factory=list[str])
 
     def take(self, wait: float) -> Question | None:
         self.taken.append(wait)
@@ -175,7 +185,11 @@ class RecordingKeeper:
 
     def read(self, execution_id: str) -> Reading:
         self.reads.append(execution_id)
-        return self.answers
+        return self.executions.get(execution_id, self.answers)
+
+    def pursuit(self, inquiry_id: str) -> Pursuit | None:
+        self.pursued.append(inquiry_id)
+        return self.pursues
 
     def ask(self, execution_id: str, objective: str) -> Question:
         self.opened.append((execution_id, objective))

@@ -742,3 +742,29 @@ def test_resuming_a_running_pursuit_is_a_conflict(client: TestClient) -> None:
 def test_resuming_a_pursuit_that_was_never_started_is_a_404(client: TestClient) -> None:
     with client:
         assert client.post(f"/pursuits/{uuid4()}/resume").status_code == 404
+
+
+def test_the_listing_narrowed_by_a_rounds_inquiry_holds_only_that_pursuit(
+    client: TestClient,
+) -> None:
+    with client:
+        wanted, beside = _a_pursuit(client), _a_pursuit(client)
+        opened = client.post(
+            f"/pursuits/{wanted}/rounds", json={"execution_id": _an_execution(client)}
+        )
+        client.post(f"/pursuits/{beside}/rounds", json={"execution_id": _an_execution(client)})
+
+        page = client.get("/pursuits", params={"inquiry_id": opened.json()["inquiry_id"]})
+
+        assert page.status_code == 200, page.text
+        assert [row["pursuit_id"] for row in page.json()["items"]] == [wanted]
+
+
+def test_the_listing_narrowed_by_an_inquiry_no_round_put_is_empty(client: TestClient) -> None:
+    with client:
+        _a_pursuit(client)
+
+        page = client.get("/pursuits", params={"inquiry_id": str(uuid4())})
+
+        assert page.status_code == 200, page.text
+        assert page.json()["items"] == []

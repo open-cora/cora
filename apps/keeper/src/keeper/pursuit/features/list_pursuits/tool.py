@@ -55,7 +55,8 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
         description=(
             "Find pursuits, newest first. Narrow by status to see which loops "
             "are Running, Held or Stopped, and by beamline to see what is "
-            "authorized to dispatch work at one. Held pursuits are waiting "
+            "authorized to dispatch work at one. Narrow by inquiry_id to find "
+            "the pursuit one of whose rounds put that question. Held pursuits are waiting "
             "for a person, and each says whether a thinker referred it or "
             "simply had nothing to go on."
         ),
@@ -64,12 +65,19 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
         ctx: Context[Any, Any, Any],
         status: PursuitStatus | None = None,
         beamline: str | None = None,
+        inquiry_id: UUID | None = None,
         limit: int = DEFAULT_PAGE_SIZE,
         cursor: str | None = None,
     ) -> ListPursuitsOutput:
         handler = get_handler()
         page = await handler(
-            ListPursuits(status=status, beamline=beamline, limit=limit, cursor=cursor),
+            ListPursuits(
+                status=status,
+                beamline=beamline,
+                inquiry_id=inquiry_id,
+                limit=limit,
+                cursor=cursor,
+            ),
             principal_id=get_mcp_principal_id(ctx),
             # The tool runs inside the instrumented request that carried
             # it, so the trace context is already in scope.

@@ -45,6 +45,11 @@ nothing can hand it work.
    pair them              step by step, joined on the id the record names
                           for the purpose, and never on position
 
+   recall the pursuit     when a pursuit's round put the question, what that
+                          pursuit allows and has spent, and each earlier
+                          round with the execution it observed, read and
+                          paired the same way
+
    conclude               the whole case goes out, and one of four words
                           comes back
 
@@ -58,6 +63,22 @@ every few seconds, and a question put anywhere reaches it in milliseconds. The
 query is still what answers it, so a lost wake-up costs a second of latency and
 never a question nobody picks up. The direction of every call is unchanged: a
 held request is one this side opened.
+
+### A pursuit's question is answered knowing the pursuit
+
+A pursuit asks one question per round, about the execution its last round
+sent out, and that execution alone cannot say what else the loop was allowed or
+what it has already tried. So a question a pursuit put is answered with the
+pursuit beside the case: the beamline, the places it may move data between, the
+places it may process at, what it has spent of its budget, and each earlier
+round with the execution that round observed. Whatever concludes can then see
+that a second compute place was granted when the first was down, or that one
+step has failed the same way in two rounds running. A question somebody put by
+hand has no pursuit, and its case reads as it always did.
+
+How much of the execution was visible is still counted from the question's own
+execution only. The earlier rounds are history a conclusion may lean on, and
+not the execution it is about.
 
 ### Both halves travel, or the question is not worth asking
 
