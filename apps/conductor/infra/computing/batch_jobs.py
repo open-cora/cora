@@ -46,14 +46,18 @@ those two, not measured against a running service:
   the name `iri`, valid for two days and refreshed for seven, after which
   a person has to log in again.
 
+Measured on the beamline's host by the agent that submits these jobs
+today: the base, the submit and status paths, a body of exactly this
+shape with the `#PBS` lines of a script ignored, a status carrying the
+id, the state and an exit code, the six states above less `new`, a
+walltime that ran out reported as exit `WALLTIME_EXIT`, and an expired
+token answered with HTTP 401.
+
 What was not confirmed, and is worth checking on the first real run:
 
-- whether `exit_code` is filled in for a finished job. A job `completed`
-  with no exit code is read as succeeded, and one with a non-zero code as
-  failed;
-- whether PBS's negative exit codes, which mean the scheduler could not
-  start the job at all, reach `exit_code` as they are. They are read here
-  as a place that could not run the work;
+- which other negative exit codes PBS passes through. Only
+  `SCHEDULER_START_FAILURES`, PBS's codes for a job it could not start,
+  are read as a place that could not run the work;
 - what the facility does with a job name holding hyphens and digits. The
   name is the citation with its spaces made hyphens, because PBS refuses
   a name with a space in it;
@@ -62,23 +66,44 @@ What was not confirmed, and is worth checking on the first real run:
   starts whatever parallel work it does itself. The program here is
   expected to do exactly that, as a PBS script does.
 
-## A setup names the program, and the deployment names the allocation
+## A setup names the program and its size, and the deployment its ceiling
 
 A setup holds `script`, the absolute path of the program on the compute
-host, and every other setting it holds becomes one `--name value`
-argument after it, in the order the setup gives them. The step's input
-and output reach the program twice: as the variables `INPUT_VARIABLE` and
+host. It may hold `nodes` and `walltime`, in seconds, because two jobs
+one beamline runs differ in both, and `done-marker` and `done-text`,
+described below. Every other setting becomes one `--name value` argument
+after the program, in the order the setup gives them; the job that shaped
+this takes none, and sets everything in variables at its top. The step's
+input and output reach the program as the variables `INPUT_VARIABLE` and
 `OUTPUT_VARIABLE` name, each a full path on the compute host, and as the
-working folder, which is the output folder. How the job that shaped this
-takes its folders was not in this tree, so a program that reads neither
-the variables nor its working folder needs a small wrapper that does.
+working folder, which is the output folder.
 
-The project, the queue, the node count, the walltime and the file systems
-the job mounts come from the unit and never from a step, for the reason
+The unit names a ceiling for each of the two, which is also what a setup
+naming neither gets, and a setup asking for more is refused before
+anything is submitted. The project, the queue and the file systems the
+job mounts come from the unit alone. That keeps the rule
 `conductor.adapters.globus_process` gives: a procedure able to name its
 own node count could spend an allocation while reading like any other
-step. A setup that holds one of them holds a setting the program is
-handed as an argument, not one the scheduler reads.
+step, so what a step can spend is bounded by what the deployment set,
+and whose allocation it spends is not a step's to say.
+
+## Why a job that completed is not always a job that finished
+
+The job that shaped this is resumable. Every step of it skips work
+already done, and it is submitted again until the last line of its own
+log says it is done, so a job the scheduler calls completed with exit 0
+may have stopped with work left. A setup naming `done-marker`, a file
+the program writes, relative to the output folder or absolute, has the
+job read that file's last line once the program exits 0, and exit
+`UNFINISHED_EXIT` unless the line holds `done-text`, `done` when the
+setup names none. So the check runs where the file is, and nothing here
+needs the facility's file reading.
+
+A job that exits `UNFINISHED_EXIT`, and one whose walltime ran out, fails
+with a reason beginning `UNFINISHED`, which says the same job submitted
+again would carry on from where it stopped. It is not one of the three
+failure kinds, because those are shared with whatever reads a failure and
+adding one is a change of its own; the reason is what tells it apart.
 
 ## Why the output folder is not refused when it holds something
 
@@ -106,7 +131,8 @@ submitted, as a place that is unavailable, and so is one the facility
 cannot say anything about or does not know. A token the store cannot
 hand out, or one the facility refuses, is access refused, because the
 cure is a person logging in. A job the scheduler could not start is a
-place that could not run the work. A job that ran and exited non-zero,
+place that could not run the work. A job left unfinished fails with no
+kind and the reason above. A job that ran and exited non-zero otherwise,
 and one somebody canceled, fail with no kind: nothing about the next
 attempt is clearer for knowing it.
 
@@ -156,6 +182,7 @@ API_VARIABLE: Final = "CORA_IRI_API"
 RESOURCE_VARIABLE: Final = "CORA_IRI_RESOURCE"
 ACCOUNT_VARIABLE: Final = "CORA_IRI_ACCOUNT"
 QUEUE_VARIABLE: Final = "CORA_IRI_QUEUE"
+PBS_PLACE_VARIABLE: Final = "CORA_IRI_PBS_PLACE"
 NODES_VARIABLE: Final = "CORA_IRI_NODES"
 WALLTIME_VARIABLE: Final = "CORA_IRI_WALLTIME_SECONDS"
 FILESYSTEMS_VARIABLE: Final = "CORA_IRI_FILESYSTEMS"
@@ -225,6 +252,33 @@ RESOURCE_DOWN: Final = "down"
 
 SCRIPT: Final = "script"
 """The setting naming the program a job runs, an absolute path on the compute host."""
+
+NODES: Final = "nodes"
+WALLTIME: Final = "walltime"
+DONE_MARKER: Final = "done-marker"
+DONE_TEXT: Final = "done-text"
+"""Settings the job reads rather than the program: its size, and how it knows it finished."""
+
+RESERVED: Final = frozenset({SCRIPT, NODES, WALLTIME, DONE_MARKER, DONE_TEXT})
+"""The settings never handed to the program as arguments."""
+
+DEFAULT_DONE_TEXT: Final = "done"
+
+UNFINISHED_EXIT: Final = 75
+"""What a job exits with when its program exited 0 and its done marker does not say done.
+
+The conventional code for a failure that is temporary, chosen so a
+program is unlikely to use it for anything else.
+"""
+
+WALLTIME_EXIT: Final = -29
+"""PBS's exit code for a job its walltime ran out on, measured at this facility."""
+
+SCHEDULER_START_FAILURES: Final = frozenset({-1, -2})
+"""PBS's exit codes for a job it could not start, before and after staging its files."""
+
+UNFINISHED: Final = "unfinished"
+"""How the reason for a job left unfinished begins."""
 
 INPUT_VARIABLE: Final = "CORA_INPUT_PATH"
 OUTPUT_VARIABLE: Final = "CORA_OUTPUT_PATH"
@@ -296,6 +350,7 @@ class IriJobs:
     nodes: int
     walltime: int
     filesystems: str
+    pbs_place: str = ""
     pause: Callable[[float], None] = time.sleep
 
     def submit(
@@ -389,9 +444,11 @@ class IriJobs:
                 f"a batch job's setup names its program in {SCRIPT!r} as an absolute path on the "
                 f"compute host, and this one gives {script!r}"
             )
+        nodes = self._within_ceiling(settings, NODES, self.nodes)
+        walltime = self._within_ceiling(settings, WALLTIME, self.walltime)
         argv = [script]
         for flag, value in settings.items():
-            if flag != SCRIPT:
+            if flag not in RESERVED:
                 argv += ["--" + str(flag).lstrip("-"), _as_token(value)]
         out = output_path.rstrip("/")
         command = " ".join(
@@ -400,24 +457,51 @@ class IriJobs:
                 shlex.quote(out),
                 "&& cd",
                 shlex.quote(out),
-                "&& exec",
+                "&&",
                 *(shlex.quote(token) for token in argv),
                 f">{STDOUT_NAME} 2>{STDERR_NAME}",
             )
         )
+        marker = settings.get(DONE_MARKER)
+        if marker:
+            text = str(settings.get(DONE_TEXT) or DEFAULT_DONE_TEXT)
+            command = (
+                f'{command}; code=$?; if [ "$code" -ne 0 ]; then exit "$code"; fi; '
+                f"tail -n 1 {shlex.quote(str(marker))} 2>/dev/null | grep -qF "
+                f"{shlex.quote(text)} || exit {UNFINISHED_EXIT}"
+            )
+        custom = {"filesystems": self.filesystems}
+        if self.pbs_place:
+            custom["place"] = self.pbs_place
         return {
             "name": label.replace(" ", "-") if label else UNNAMED_JOB,
             "executable": "/bin/bash",
             "arguments": ["-lc", command],
             "environment": {INPUT_VARIABLE: source_path, OUTPUT_VARIABLE: output_path},
-            "resources": {"node_count": self.nodes},
+            "resources": {"node_count": nodes},
             "attributes": {
-                "duration": self.walltime,
+                "duration": walltime,
                 "queue_name": self.queue,
                 "account": self.account,
-                "custom_attributes": {"filesystems": self.filesystems},
+                "custom_attributes": custom,
             },
         }
+
+    @staticmethod
+    def _within_ceiling(settings: Mapping[str, object], name: str, ceiling: int) -> int:
+        """What a setup asks for, or the ceiling when it asks for nothing; refused above it."""
+        given = settings.get(name)
+        if given is None:
+            return ceiling
+        if isinstance(given, bool) or not isinstance(given, int) or given < 1:
+            raise ProcessRefusedError(
+                f"a setup's {name!r} is a whole number above zero, not {given!r}"
+            )
+        if given > ceiling:
+            raise ProcessRefusedError(
+                f"the setup asks for {name} {given}, above the {ceiling} this deployment allows"
+            )
+        return given
 
     def _up(self) -> None:
         """Refuse this place if the facility says its resource is down or cannot say anything.
@@ -468,8 +552,11 @@ def said_of(job: Mapping[str, Any]) -> Said:
     if state == JOB_COMPLETED and code in (0, None):
         return Said(SUCCEEDED)
     if state in (JOB_COMPLETED, JOB_FAILED, JOB_CANCELED):
-        kind = PLACE_UNAVAILABLE if code is not None and code < 0 else ""
-        return Said(FAILED, _why(state, code, str(status.get("message") or "")), kind)
+        why = _why(state, code, str(status.get("message") or ""))
+        if code in (UNFINISHED_EXIT, WALLTIME_EXIT):
+            return Said(FAILED, f"{UNFINISHED}, the same job submitted again carries on: {why}")
+        kind = PLACE_UNAVAILABLE if code in SCHEDULER_START_FAILURES else ""
+        return Said(FAILED, why, kind)
     return Said(state or "new")
 
 
@@ -573,6 +660,7 @@ def _computes() -> IriJobs:
         nodes=_positive(NODES_VARIABLE),
         walltime=_positive(WALLTIME_VARIABLE),
         filesystems=os.environ.get(FILESYSTEMS_VARIABLE, "").strip() or DEFAULT_FILESYSTEMS,
+        pbs_place=os.environ.get(PBS_PLACE_VARIABLE, "").strip(),
     )
 
 

@@ -17,7 +17,9 @@ reads both.
 
 Nothing raises. A reader that does not recognise the writer's word treats
 the reference as a stranger's, logs it and leaves it, and the step stays
-handed off for good, which displays as a job still in the queue. A word
+handed off for good, which displays as a job still in the queue. An exit code
+meaning a job stopped with work left, read so by one side only, is a job
+one side says to submit again and the other calls broken. A word
 for a stopped job that only one side knows is a job the walk reports as
 finished and the poller reports as still going, or the other way round.
 """
@@ -32,20 +34,40 @@ TREE = Path(__file__).resolve().parents[1]
 WRITING = TREE / "apps" / "conductor" / "infra" / "computing" / "batch_jobs.py"
 READING = TREE / "apps" / "reporter" / "src" / "reporter" / "adapters" / "iri_jobs.py"
 
-SHARED = ("REFERENCE_SCHEME", "REFERENCE_SEPARATOR", "JOB_COMPLETED", "JOB_FAILED", "JOB_CANCELED")
-"""Every literal the two have to say the same way: the format, then the stopped words."""
+SHARED = (
+    "REFERENCE_SCHEME",
+    "REFERENCE_SEPARATOR",
+    "JOB_COMPLETED",
+    "JOB_FAILED",
+    "JOB_CANCELED",
+    "UNFINISHED_EXIT",
+    "WALLTIME_EXIT",
+    "UNFINISHED",
+)
+"""Every literal the two have to say the same way.
+
+The format, then the stopped words, then the two exit codes of a job that
+stopped with work left and the word its reason begins with.
+"""
 
 FIELDS = "REFERENCE_FIELDS"
 
 
 def _literals(module: Path) -> dict[str, object]:
-    """Every module-level `NAME: Final = <constant>` in one file."""
+    """Every module-level `NAME: Final = <constant>` in one file, a negative number included."""
     tree = ast.parse(module.read_text(encoding="utf-8"))
     found: dict[str, object] = {}
     for node in tree.body:
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             if isinstance(node.value, ast.Constant):
                 found[node.target.id] = node.value.value
+            elif (
+                isinstance(node.value, ast.UnaryOp)
+                and isinstance(node.value.op, ast.USub)
+                and isinstance(node.value.operand, ast.Constant)
+                and isinstance(node.value.operand.value, int)
+            ):
+                found[node.target.id] = -node.value.operand.value
         elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
             for target in node.targets:
                 if isinstance(target, ast.Name):

@@ -30,6 +30,13 @@ that produced something. A completed job with no exit code at all is
 read as completed, and whether the facility always fills the code in was
 not measured.
 
+A job can also stop with work left. The batch programs these jobs run
+resume from what they find, and the driving side has a job exit
+`UNFINISHED_EXIT` when its program exited 0 and its own log does not yet
+say done. That, and a walltime that ran out, is reported as failed with a
+reason beginning `UNFINISHED`, so whoever reads the reason can tell a job
+worth submitting again from one that broke.
+
 The same judgement exists on the driving side, in the engine that
 submits these, and the development tree compares the words both read.
 
@@ -69,6 +76,13 @@ JOB_FAILED: Final = "failed"
 JOB_CANCELED: Final = "canceled"
 """The facility's words for a job that has stopped. Every other word is a job still going."""
 
+UNFINISHED_EXIT: Final = 75
+WALLTIME_EXIT: Final = -29
+"""The exit codes of a job that stopped with work left: by its own marker, or by its walltime."""
+
+UNFINISHED: Final = "unfinished"
+"""How the reason for a job left unfinished begins."""
+
 
 @dataclass(frozen=True, slots=True)
 class IriJobs:
@@ -87,7 +101,12 @@ class IriJobs:
         if state == JOB_COMPLETED and code in (0, None):
             return Ending("Completed")
         if state in (JOB_COMPLETED, JOB_FAILED, JOB_CANCELED):
-            return Ending("Failed", _why(state, code, str(status.get("message") or "")))
+            why = _why(state, code, str(status.get("message") or ""))
+            if code in (UNFINISHED_EXIT, WALLTIME_EXIT):
+                return Ending(
+                    "Failed", f"{UNFINISHED}, the same job submitted again carries on: {why}"
+                )
+            return Ending("Failed", why)
         return None
 
 

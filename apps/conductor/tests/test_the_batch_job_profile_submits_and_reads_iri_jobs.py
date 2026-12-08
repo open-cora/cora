@@ -152,7 +152,7 @@ def test_a_job_carries_the_deployments_allocation_and_the_setups_program(profile
     assert flag == "-lc"
     assert command == (
         f"mkdir -p {PLACE}/2026-12/exp/analysis/levels && cd {PLACE}/2026-12/exp/analysis/levels "
-        f"&& exec {SCRIPT} --levels 3 >job.out 2>job.err"
+        f"&& {SCRIPT} --levels 3 >job.out 2>job.err"
     )
 
 
@@ -248,6 +248,7 @@ def test_a_submission_never_answered_says_a_job_may_have_been_taken(profile: Any
         ({"state": "completed", "exit_code": 2}, FAILED, ""),
         ({"state": "failed", "exit_code": 1, "message": "walltime"}, FAILED, ""),
         ({"state": "failed", "exit_code": -1}, FAILED, PLACE_UNAVAILABLE),
+        ({"state": "failed", "exit_code": -5}, FAILED, ""),
         ({"state": "canceled"}, FAILED, ""),
     ],
 )
@@ -379,3 +380,86 @@ def test_a_held_configuration_naming_no_program_is_refused_at_startup(
 
     with pytest.raises(profile.SettingsError, match="names no program"):
         profile.processor()
+
+
+@pytest.mark.parametrize("code", [75, -29])
+def test_a_job_left_unfinished_or_out_of_walltime_fails_saying_it_can_carry_on(
+    profile: Any, code: int
+) -> None:
+    client = _Client(
+        gets=[_Answer(200, {"id": JOB, "status": {"state": "completed", "exit_code": code}})]
+    )
+
+    said = _jobs(profile, client).state(f"iri|{RESOURCE}|{JOB}")
+
+    assert (said.state, said.kind) == (FAILED, "")
+    assert said.detail.startswith("unfinished")
+
+
+def _spec(profile: Any, settings: dict[str, object], output: str = f"{PLACE}/out/") -> Any:
+    return _jobs(profile, _Client()).spec(f"{PLACE}/in/", settings, None, output)
+
+
+def test_a_setup_sizes_its_job_within_the_deployments_ceiling(profile: Any) -> None:
+    spec = _spec(profile, {"script": SCRIPT, "nodes": 32, "walltime": 3600, "done-marker": "x"})
+
+    assert spec["resources"] == {"node_count": 32}
+    assert spec["attributes"]["duration"] == 3600
+    assert "--nodes" not in spec["arguments"][1]
+    assert "--done-marker" not in spec["arguments"][1]
+
+
+@pytest.mark.parametrize(
+    "settings", [{"nodes": 55}, {"walltime": 7201}, {"nodes": "thirty"}, {"nodes": 0}]
+)
+def test_a_setup_asking_beyond_or_beside_the_ceiling_is_refused_before_anything_is_asked(
+    profile: Any, settings: dict[str, object]
+) -> None:
+    with pytest.raises(ProcessRefusedError):
+        _spec(profile, {"script": SCRIPT, **settings})
+
+
+def test_a_deployment_naming_a_pbs_place_has_every_job_carry_it(profile: Any) -> None:
+    jobs = profile.IriJobs(
+        client=_Client(),
+        token=lambda: "a-token",
+        api=API,
+        resource=RESOURCE,
+        account="a-project",
+        queue="demand",
+        nodes=54,
+        walltime=7200,
+        filesystems="home:eagle",
+        pbs_place="scatter",
+    )
+    spec = jobs.spec(f"{PLACE}/in/", {"script": SCRIPT}, None, f"{PLACE}/out/")
+
+    assert spec["attributes"]["custom_attributes"] == {
+        "filesystems": "home:eagle",
+        "place": "scatter",
+    }
+
+
+@pytest.mark.parametrize(
+    ("program", "expected"),
+    [
+        ("echo working > logs/job.out", 75),
+        ("echo done > logs/job.out", 0),
+        ("echo done > logs/job.out; exit 3", 3),
+    ],
+)
+def test_the_rendered_job_exits_unfinished_unless_its_marker_says_done(
+    profile: Any, tmp_path: Any, program: str, expected: int
+) -> None:
+    """The command the job runs, run here under bash with a program standing in."""
+    import subprocess
+
+    script = tmp_path / "run_levels.sh"
+    script.write_text(f"#!/bin/bash\nmkdir -p logs\n{program}\n", encoding="utf-8")
+    script.chmod(0o755)
+    output = tmp_path / "analysis" / "levels"
+    spec = _spec(profile, {"script": str(script), "done-marker": "logs/job.out"}, f"{output}/")
+
+    ran = subprocess.run(["/bin/bash", "-c", spec["arguments"][1]], check=False)
+
+    assert ran.returncode == expected

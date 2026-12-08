@@ -63,6 +63,17 @@ def test_a_job_that_failed_or_was_canceled_is_failed_with_what_the_facility_said
     assert _jobs(status).ending(REFERENCE) == Ending("Failed", detail)
 
 
+@pytest.mark.parametrize("code", [75, -29])
+def test_a_job_left_unfinished_or_out_of_walltime_is_failed_saying_it_can_carry_on(
+    code: int,
+) -> None:
+    said = _jobs({"state": "completed", "exit_code": code}).ending(REFERENCE)
+
+    assert said is not None
+    assert said.report == "Failed"
+    assert said.detail.startswith("unfinished")
+
+
 @pytest.mark.parametrize("state", ["new", "queued", "held", "active", "a-word-nobody-has-seen"])
 def test_a_job_in_any_other_state_is_left_running(state: str) -> None:
     assert _jobs({"state": state}).ending(REFERENCE) is None

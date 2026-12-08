@@ -117,7 +117,9 @@ deployment that hands off both kinds of work runs a poller for each.
 `iri` follows a batch job submitted through a facility's IRI API. It reads
 the API's base from `CORA_IRI_API`, version 2 included, and its token from
 the facility's token store under the name `iri`. A job the facility calls
-completed whose program exited non-zero is reported as failed.
+completed whose program exited non-zero is reported as failed. One that
+stopped with work left, by exit 75 from its done marker or -29 from its
+walltime, is failed with a reason beginning `unfinished`.
 
 **`--beamline`** narrows a poller to one beamline's executions, and without
 it a poller accounts for every one its token can read. **`--pause`** is the
