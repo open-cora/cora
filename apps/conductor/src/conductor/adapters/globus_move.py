@@ -35,6 +35,27 @@ It replaced an engine built with one source and one destination
 collection, which needed a second operation for the trip home and would
 have needed another for every further hop.
 
+## A file the destination already holds
+
+A move makes the destination hold what the source holds at that path,
+and no more than that. A file already there with the same contents is
+not sent again, and one whose contents differ is replaced. So a move
+dispatched twice for the same data writes nothing the second time, which
+matters where the destination is a raw data folder something else is
+reading, and a stale or partial copy left by an earlier move is put
+right rather than reported as arrived.
+
+It is the engine's rule rather than a step's, a route's or a place's.
+A step that could ask for every file to be rewritten could rewrite raw
+data while reading like any other move, and no deployment has a place
+where an identical file should be sent again. The source is the record
+of what belongs at a path, because the path is the same at both ends,
+so a destination that differs is the copy that is wrong.
+
+`Transferring` carries the rule as a promise rather than a parameter:
+nothing here chooses among ways of comparing files, and a deployment
+keeps it however its service compares them.
+
 ## It imports nothing, and that is the pattern rather than an economy
 
 `bluesky_engine` takes a callable and `http_tasking` writes out the shape
@@ -327,7 +348,13 @@ class Transferring(Protocol):
         items: Sequence[Item],
         label: str | None,
     ) -> str:
-        """Start moving these, and say what the far side calls the work."""
+        """Start moving these, and say what the far side calls the work.
+
+        A file the destination already holds with the same contents is
+        not sent again, and one whose contents differ is replaced, so the
+        destination ends holding what the source holds and nothing
+        identical is rewritten on the way.
+        """
         ...
 
     def state(self, reference: str) -> Said:

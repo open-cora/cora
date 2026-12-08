@@ -46,6 +46,31 @@ profile = "transfers:mover"
 routines = ["move"]
 ```
 
+## A file the destination already holds
+
+Every task goes out at Transfer's checksum sync level, so a file already
+at the destination with the same contents is skipped and one whose
+contents differ is replaced. Without a sync level Transfer rewrites every
+file whatever is there, and a move re-dispatched for the same scan would
+rewrite raw data something else is reading.
+
+Checksum and not the other three. Exists keeps whatever is there, so a
+partial copy is never repaired. Size calls two files of one length the
+same. Mtime compares modification times this profile does not preserve,
+so every copy is newer than its source and a changed source is never
+sent. A checksum reads both ends of a file that is already there and
+costs nothing for one that is not.
+
+Every file that is sent is verified by checksum once it lands and sent
+again if the ends differ. Transfer does that only when asked, and the
+first move at a beamline went out unasked and unverified. It is a second
+read of every file, real time for a raw scan of hundreds of gigabytes,
+and paid because a corrupt copy in a raw data folder reads as data.
+
+A step cannot change either, and neither can a place or a route. A replaced
+file and a first arrival are both counted as transferred, and the task the
+step's reference names is where to read which happened.
+
 ## Why one engine serves every direction
 
 A step may name no collection, which is the whole of why a procedure
