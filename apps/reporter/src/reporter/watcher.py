@@ -113,12 +113,18 @@ def watch_once(
     tracking: Tracking,
     watching: Watching,
     reporting: Reporting,
+    said: set[str] | None = None,
 ) -> tuple[int, int]:
-    """One pass. Returns how many were accounted for and how many were asked about."""
+    """One pass. Returns how many were accounted for and how many were asked about.
+
+    `said` holds the lines already printed by earlier passes of the same
+    process, so a handover nothing here recognises is said once rather than
+    on every pass it stays handed off.
+    """
     handovers = tracking.handovers()
     accounted = 0
     for handover in handovers:
-        if _account_for(watching, reporting, handover):
+        if _account_for(watching, reporting, handover, set() if said is None else said):
             accounted += 1
     return accounted, len(handovers)
 
@@ -199,12 +205,24 @@ def _say_arrivals(arrivals: Arrivals, said: set[str]) -> None:
             print(line, file=sys.stderr)
 
 
-def _account_for(watching: Watching, reporting: Reporting, handover: Handover) -> bool:
-    """Ask after one handover, and say whether the record gained anything."""
+def _account_for(
+    watching: Watching, reporting: Reporting, handover: Handover, said: set[str]
+) -> bool:
+    """Ask after one handover, and say whether the record gained anything.
+
+    A reference nothing here recognises is the ordinary answer on a
+    poller asking one service of several: work handed to another service
+    stays among the handovers until the poller that follows it reports the
+    ending, which for a large transfer is most of an hour. So it is said
+    once per process, as an unmatched arrival is.
+    """
     try:
         outcome = resolve(watching, reporting, handover, origin=ORIGIN)
     except UnknownWorkError:
-        print(f"{handover.reference}: nothing asked recognises this", file=sys.stderr)
+        line = f"{handover.reference}: nothing asked recognises this"
+        if line not in said:
+            said.add(line)
+            print(line, file=sys.stderr)
         return False
     except Exception as refused:
         print(f"{handover.reference}: {refused}", file=sys.stderr)
@@ -242,7 +260,7 @@ def serve(
         print("and recording where finished scans landed, what processes wrote and moves carried")
     while not stopping[0]:
         try:
-            accounted, asked = watch_once(tracking, watching, reporting)
+            accounted, asked = watch_once(tracking, watching, reporting, said)
         except Exception as failed:
             print(f"{PASS_FAILED}: {failed}", file=sys.stderr)
         else:

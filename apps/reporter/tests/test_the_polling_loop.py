@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+from uuid import uuid4
 
 import pytest
 
 from reporter.placing import Finished
 from reporter.watcher import ACCOUNTING, PASS_FAILED, serve
-
-if TYPE_CHECKING:
-    from reporter.watching import Handover
+from reporter.watching import Handover, UnknownWorkError
 
 INSTALLER = Path(__file__).resolve().parents[1] / "infra" / "deploy" / "install.sh"
 
@@ -25,10 +24,18 @@ INSTALLER = Path(__file__).resolve().parents[1] / "infra" / "deploy" / "install.
 class _Record:
     """The record as the loop asks it, setting the stop flag on a chosen pass."""
 
-    def __init__(self, stopping: list[bool], *, stop_after: int, fails: bool = False) -> None:
+    def __init__(
+        self,
+        stopping: list[bool],
+        *,
+        stop_after: int,
+        fails: bool = False,
+        held: tuple[Handover, ...] = (),
+    ) -> None:
         self.stopping = stopping
         self.stop_after = stop_after
         self.fails = fails
+        self.held = held
         self.passes = 0
         self.finished_asked = 0
 
@@ -38,7 +45,7 @@ class _Record:
             self.stopping[0] = True
         if self.fails:
             raise RuntimeError("the keeper did not answer")
-        return []
+        return list(self.held)
 
     def finished(self) -> Finished:
         self.finished_asked += 1
@@ -59,10 +66,17 @@ class _Custody:
         return []
 
 
-def _serve(record: _Record, stopping: list[bool], placing: Any = None) -> int:
+class _Stranger(_Nobody):
+    """A far side that recognises no reference, as one service of several does."""
+
+    def ending(self, reference: str) -> None:
+        raise UnknownWorkError(reference)
+
+
+def _serve(record: _Record, stopping: list[bool], placing: Any = None, watching: Any = None) -> int:
     return serve(
         record,
-        _Nobody(),
+        watching or _Nobody(),
         _Nobody(),
         placing,
         pause=0,
@@ -96,6 +110,19 @@ def test_a_pass_that_fails_is_said_and_the_loop_goes_on(
 
     assert record.passes == 2
     assert capsys.readouterr().err.count(f"{PASS_FAILED}: the keeper did not answer") == 2
+
+
+def test_a_handover_nothing_recognises_is_said_once_however_many_passes_it_stays(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stopping = [False]
+    elsewhere = Handover(reference="a-globus-task", execution_id=uuid4(), step_id=uuid4())
+    record = _Record(stopping, stop_after=3, held=(elsewhere,))
+
+    _serve(record, stopping, watching=_Stranger())
+
+    assert record.passes == 3
+    assert capsys.readouterr().err.count("a-globus-task: nothing asked recognises this") == 1
 
 
 def test_custody_is_asked_only_when_it_was_handed_in() -> None:
