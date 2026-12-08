@@ -23,6 +23,14 @@
 # folder, so the processor refuses one that already holds anything rather
 # than letting a run empty a folder some other run filled.
 #
+# save-format is h5, one self-contained file, where the wrapper wrote one
+# TIFF per slice. The facility's Data Management asks for a reconstruction
+# to be uploaded as one HDF5 file rather than as slices, and a result now
+# comes home into an experiment's analysis folder in that archive. The
+# processor names the file recon.h5 inside the step's output folder, beside
+# its logs. The links and sinogram variants are not used, because each
+# leaves a folder of parts that the one file depends on.
+#
 # The names are tomocupy's own, hyphens included, because a setup is
 # handed to it as its command line and renaming them here would put
 # this file in charge of a vocabulary it does not own.
@@ -57,7 +65,7 @@
 "energy" = 92.0
 "propagation-distance" = 420.0
 "retrieve-phase-alpha" = 0.0001
-"save-format" = "tiff"
+"save-format" = "h5"
 "clear-folder" = "True"
 "dtype" = "float32"
 "start-column" = 0
