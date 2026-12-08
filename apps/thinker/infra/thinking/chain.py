@@ -25,6 +25,7 @@ procedure, rather than anybody's judgement.
     it ended on a process or its move back, an objective  ->  Stop
     it ended on a process or its move back, no objective  ->  Abstain
     not exactly one active operation under each name      ->  Refer
+    a pursuit asked and grants no compute place to use    ->  Refer
     otherwise                                             ->  Propose the plan
 ```
 
@@ -80,6 +81,15 @@ a transfer there go through different machinery.
                                                          output analysis/runs/<id>_rec/
     move     path analysis/runs/<id>_rec/    from alcf   to 19-bm
 ```
+
+That is the plan for a question no pursuit put, processed at alcf. A
+pursuit says where it may process, so when one asked, the plan processes
+at the first compute place it grants that it may also move data to, or
+at the beamline's own place, which needs no move; alcf above stands for
+whichever that is. A pursuit that grants no such place is referred
+rather than answered with a place it did not grant. Which places a
+deployment can process at is read from its host and written into the
+pursuit by whoever starts it, never assumed here.
 
 The id is that of the execution the question was about. The beamline's
 place is rooted at the experiment's folder, which holds the scans in one
@@ -169,7 +179,7 @@ HOME: Final = "19-bm"
 """The place at that beamline a scan writes to and a move leaves from."""
 
 COMPUTE: Final = "alcf"
-"""The place the scan is moved to and processed at."""
+"""The place a scan is moved to and processed at when no pursuit asked."""
 
 COLLECT: Final = "collect"
 MOVE: Final = "move"
@@ -270,13 +280,29 @@ class Chain:
         if isinstance(operations, Refer):
             return operations
 
+        place = COMPUTE if case.pursuit is None else _alternative(case.pursuit, set())
+        if place is None:
+            granted = ", ".join(case.pursuit.compute_places) if case.pursuit else ""
+            return Refer(
+                said=(
+                    f"Every step finished at {BEAMLINE}, and the pursuit grants no compute "
+                    "place a scan could be processed at, the beamline's own or one it may "
+                    f"also move data to: {granted or 'none at all'}."
+                )
+            )
         scanned, processed = _folders(case.execution_id)
+        if place == HOME:
+            carried = f"its processing where it was taken into {processed}"
+        else:
+            carried = (
+                f"its move to {place}, its processing there into {processed}, "
+                "and the move of that back"
+            )
         return Propose(
-            runs=_plan(operations, case.execution_id, COMPUTE),
+            runs=_plan(operations, case.execution_id, place),
             said=(
                 f"Every step finished at {BEAMLINE}. Putting forward a scan there "
-                f"into {scanned}, its move to {COMPUTE}, its processing there "
-                f"into {processed}, and the move of that back, as one plan."
+                f"into {scanned}, {carried}, as one plan."
             ),
         )
 

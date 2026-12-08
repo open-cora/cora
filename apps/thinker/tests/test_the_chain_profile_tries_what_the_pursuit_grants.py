@@ -1,6 +1,10 @@
-"""The chain profile after a failure: what it tries from the pursuit's grants, and when it stops.
+"""The chain profile inside a pursuit: what it tries from the pursuit's grants, and when it stops.
 
-The rules being held, all from the chain's own docstring: a place that
+A clean execution a pursuit asked about is processed at the first compute
+place the pursuit grants that it may also move data to, or at the
+beamline's own place, and is referred when no granted place will do.
+
+After a failure, the rules being held, all from the chain's own docstring: a place that
 was unavailable is replaced by another the pursuit grants, the scan is
 processed where it already is when that place is the beamline's, input
 that could not be used is scanned again, refused access goes to a person,
@@ -347,3 +351,67 @@ def test_a_pursuit_at_another_beamline_is_not_tried_for() -> None:
     case = _pursued(_plan_that(processed=UNAVAILABLE), _pursuit(beamline="2-bm"))
 
     assert isinstance(_loaded().conclude(case), Abstain)
+
+
+def test_a_clean_execution_is_processed_at_the_only_compute_place_the_pursuit_grants() -> None:
+    pursuit = _pursuit(compute=("polaris",), places=("19-bm", "polaris"))
+    case = _pursued((_collect(),), pursuit)
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Propose)
+    assert conclusion.grounds is None
+    assert conclusion.runs == (
+        Run("op-collect", {"config": "smoke-19bm", "at": "19-bm", "output": FRESH_SCAN}),
+        Run("op-move", {"path": FRESH_SCAN, "from": "19-bm", "to": "polaris"}),
+        Run(
+            "op-process",
+            {"config": "tomocupy-19bm", "at": "polaris", "input": FRESH_SCAN, "output": FRESH_REC},
+        ),
+        Run("op-move", {"path": FRESH_REC, "from": "polaris", "to": "19-bm"}),
+    )
+    assert "alcf" not in conclusion.said
+
+
+def test_a_clean_execution_granted_the_beamline_first_is_processed_there_with_no_move() -> None:
+    case = _pursued((_collect(),), _pursuit(compute=("19-bm", "alcf")))
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Propose)
+    assert conclusion.runs == (
+        Run("op-collect", {"config": "smoke-19bm", "at": "19-bm", "output": FRESH_SCAN}),
+        Run(
+            "op-process",
+            {"config": "tomocupy-19bm", "at": "19-bm", "input": FRESH_SCAN, "output": FRESH_REC},
+        ),
+    )
+
+
+def test_a_clean_execution_passes_over_a_compute_place_not_granted_to_move_to() -> None:
+    pursuit = _pursuit(compute=("polaris", "alcf"), places=("19-bm", "alcf"))
+    case = _pursued((_collect(),), pursuit)
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Propose)
+    assert conclusion.runs[2].parameters["at"] == "alcf"
+
+
+def test_a_clean_execution_in_a_pursuit_granting_no_usable_compute_place_refers() -> None:
+    pursuit = _pursuit(compute=("polaris",), places=("19-bm", "alcf"))
+    case = _pursued((_collect(),), pursuit)
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Refer)
+    assert "polaris" in conclusion.said
+
+
+def test_a_clean_execution_in_a_pursuit_granting_no_compute_place_at_all_refers() -> None:
+    case = _pursued((_collect(),), _pursuit(compute=()))
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Refer)
+    assert "none at all" in conclusion.said
