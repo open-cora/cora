@@ -230,6 +230,11 @@ A conflict is the facility still working on the same key, and the four
 others leave it unknown whether a job was started.
 """
 
+KEYLESS: Final = (
+    ", answering the job sent again without an idempotency key after the first was refused for one"
+)
+"""What a refusal of the keyless second request adds, so it is not read as the first's."""
+
 KEY_NOT_KEPT: Final = 501
 """The answer to a submission carrying a key from a facility that keeps none.
 
@@ -309,6 +314,18 @@ STDOUT_NAME: Final = "job.out"
 STDERR_NAME: Final = "job.err"
 """Where the program's own output and errors go, inside the output folder."""
 
+SCHEDULER_STDOUT_NAME: Final = "pbs.out"
+SCHEDULER_STDERR_NAME: Final = "pbs.err"
+"""Where the scheduler puts the job's own output and errors, inside the output folder.
+
+This facility refuses a job naming no stdout path, though its published
+schema marks none required. They are kept apart from the program's two
+files, because what lands here is the job's: the shell that runs the
+program, the done marker's check and anything the scheduler adds. The
+scheduler copies them out once the job ends, by when the job has made
+the folder.
+"""
+
 UNNAMED_JOB: Final = "cora-process"
 """The job's name when the step carries no citation."""
 
@@ -381,9 +398,10 @@ class IriJobs:
         spec = self.spec(source_path, settings, label, output_path)
         self._up()
         response = self._asked(spec, str(uuid.uuid4()))
-        if int(response.status_code) == KEY_NOT_KEPT:
-            response = self._asked(spec, None)
-        return self._taken(response)
+        if int(response.status_code) != KEY_NOT_KEPT:
+            return self._taken(response, "")
+        response = self._asked(spec, None)
+        return self._taken(response, KEYLESS)
 
     def _asked(self, spec: dict[str, Any], key: str | None) -> Any:
         """The facility's answer to a submission, asked again only under a key.
@@ -423,21 +441,27 @@ class IriJobs:
             f"this knowing its id, named {spec['name']!r} in the facility's queue"
         )
 
-    def _taken(self, response: Any) -> str:
-        """The job a submission's answer names, or the refusal it amounts to."""
+    def _taken(self, response: Any, sent: str) -> str:
+        """The job a submission's answer names, or the refusal it amounts to.
+
+        `sent` is said after the answer, so a refusal names the request it
+        answered when it was not the first.
+        """
         status = int(response.status_code)
         if status in REFUSED_ACCESS:
             raise AccessRefusedError(
                 f"the facility refused this account a job on {self.resource}: "
-                f"HTTP {status} {_problem(response)}"
+                f"HTTP {status} {_problem(response)}{sent}"
             )
         if status == UNKNOWN_RESOURCE:
             raise PlaceUnavailableError(
                 f"the facility does not know the resource {self.resource}, so nothing was "
-                f"submitted: {_problem(response)}"
+                f"submitted: {_problem(response)}{sent}"
             )
         if status >= 400:
-            raise ComputeError(f"the facility refused the job: HTTP {status} {_problem(response)}")
+            raise ComputeError(
+                f"the facility refused the job: HTTP {status} {_problem(response)}{sent}"
+            )
         return reference_of(self.resource, _job_id(response))
 
     def state(self, reference: str) -> Said:
@@ -517,6 +541,8 @@ class IriJobs:
             "executable": "/bin/bash",
             "arguments": ["-lc", command],
             "environment": {INPUT_VARIABLE: source_path, OUTPUT_VARIABLE: output_path},
+            "stdout_path": f"{out}/{SCHEDULER_STDOUT_NAME}",
+            "stderr_path": f"{out}/{SCHEDULER_STDERR_NAME}",
             "resources": {"node_count": nodes},
             "attributes": {
                 "duration": walltime,

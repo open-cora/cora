@@ -236,7 +236,10 @@ facility's examples do, so the program starts its own parallel work the
 way a PBS script does. It finds the step's input and output in
 `CORA_INPUT_PATH` and `CORA_OUTPUT_PATH`, full paths on the compute host,
 and starts in the output folder, which is made if it is missing. Its own
-output and errors go to `job.out` and `job.err` there.
+output and errors go to `job.out` and `job.err` there, and the job's, the
+scheduler's copy of everything the shell around the program said, to
+`pbs.out` and `pbs.err` beside them. The facility refuses a job naming no
+stdout path, though its published schema marks none required.
 
 The mosaic job takes no arguments and sets its folders in variables at
 its top, so for it the setup names only the program, its size and its
@@ -302,7 +305,9 @@ configured", and started nothing. A 501 to a submission carrying a key is
 therefore sent once more without one, and a keyless submission is never
 repeated, because a second request could start a second job. One that
 gets no answer fails, naming the job as the facility's queue shows it, so
-whoever reads the failure looks there before submitting again.
+whoever reads the failure looks there before submitting again. A refusal of
+that keyless request says it answered the second request, so it is not
+read as the first's.
 
 ### What was read and what was measured
 
