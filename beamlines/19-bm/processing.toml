@@ -127,3 +127,62 @@
 # experiment's own output, so a step overrides done-marker with its own.
 # It is left commented out until a conductor runs the profile, because
 # seeding a setup nothing can run would let a plan name it.
+
+# ## iri-smoke: a batch job that proves the path and spends one node
+#
+# The batch job profile had never submitted a job when the mosaic run was
+# planned, and the first job it would submit asks for 32 nodes. This
+# setup runs the same profile on one node for at most ten minutes, so the
+# submission, the job name, the exit codes PBS passes back, the done
+# marker and the poller are each seen once before anything large depends
+# on them.
+#
+# The program is a short shell script on the compute host, and it must be
+# executable there, because the job runs it by its path:
+#
+#     #!/bin/bash
+#     finish=done
+#     code=0
+#     while [ $# -gt 0 ]; do
+#         case "$1" in
+#             --finish) finish="$2"; shift 2 ;;
+#             --exit-code) code="$2"; shift 2 ;;
+#             *) shift ;;
+#         esac
+#     done
+#     echo "host $(hostname)"
+#     echo "input $CORA_INPUT_PATH"
+#     echo "output $CORA_OUTPUT_PATH"
+#     ls -la "$CORA_INPUT_PATH"
+#     echo "$finish" >> smoke.log
+#     exit "$code"
+#
+# The job starts in the step's output folder, so smoke.log lands there
+# and done-marker names it relative to that folder. Three runs cover what
+# a step can end as. As seeded, it ends succeeded. An override of finish
+# to any other word ends failed with a reason beginning "unfinished", the
+# answer that says the same job submitted again carries on. An override
+# of exit-code to a number other than zero ends failed with no kind. The
+# bounds hold the program, the marker and the size to what is written
+# here, so an override can change only those two words.
+#
+# A step names config = "iri-smoke", at = "alcf-iri", an input folder such
+# as "cora_test/iri_smoke/input/" and an output folder such as
+# "cora_test/iri_smoke/run-1/", a fresh one each run so that smoke.log
+# holds one line.
+
+[config.iri-smoke]
+"script" = "/eagle/APS_IRI/imaging/19BM/cora_test/iri_smoke/iri_smoke.sh"
+"nodes" = 1
+"walltime" = 600
+"done-marker" = "smoke.log"
+"finish" = "done"
+"exit-code" = 0
+
+[bounds.iri-smoke]
+"script" = { enum = ["/eagle/APS_IRI/imaging/19BM/cora_test/iri_smoke/iri_smoke.sh"] }
+"nodes" = { minimum = 1, maximum = 1 }
+"walltime" = { minimum = 60, maximum = 600, unit = "s" }
+"done-marker" = { enum = ["smoke.log"] }
+"finish" = { pattern = "^[a-z]+$" }
+"exit-code" = { minimum = 0, maximum = 125 }
