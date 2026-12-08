@@ -35,12 +35,51 @@ in this profile's suite.
 
 Whether the run went wrong. The record already holds two claims about how
 each step ended and `outcomes` already reads them, so that is a lookup
-rather than a judgement. A broken step or a failed engine is referred
-before a prompt is built, which also means a gateway that is down or
-wrong cannot turn a failed run into a request for more of it.
+rather than a judgement.
 
-The model is asked the one question the record cannot answer: given a run
-that finished cleanly and a goal, what is worth doing next.
+Nor whether a failure is one to try again after. That is decided here, in
+code, by the same rule the chain profile keeps and out of the same module,
+so the two cannot come to treat one pursuit differently:
+
+    no pursuit asked, or the cause names no kind   ->  Refer, unasked
+    refused access                                 ->  Refer, unasked
+    a third failure of one kind in this pursuit    ->  Refer, unasked
+    any other named kind, inside a pursuit         ->  asked
+
+A gateway that is down or wrong therefore cannot turn a failure nothing
+can try again after into a request for more of it.
+
+The model is asked the question the record cannot answer: given a goal,
+what the pursuit allows and what has happened so far, what is worth doing
+next. That is a run that finished cleanly, or a failure whose kind says an
+alternative might work.
+
+## What a pursuit's question is asked with
+
+Everything the chain profile reads. The pursuit's goal, the places it may
+use and the compute places it may process at, its budget and what it has
+spent, and every earlier round with the execution it observed. Each step
+that broke is shown with the kind its cause names, so a model is told that
+a place was unavailable rather than left to guess it from a class name.
+
+Whether a proposed run names only places the pursuit grants is not checked
+here. The keeper checks it when the round closes, against each operation's
+own declaration of which parameters are places, and refuses the round
+otherwise; checking it here as well would be a second reading of a
+declaration this profile does not hold.
+
+An answer to a failure carries the failure's kind as its grounds, chosen
+here rather than by the model, so the record says which kind of failure a
+conclusion was reached about without trusting a word a model wrote.
+
+## What an answer may propose
+
+One run of the operation the step being weighed named, through
+`parameters`, or a plan of several through `runs`, each naming its
+operation. A plan may name only operations some execution in the case or
+its pursuit already ran, each of whose schemas the model is shown: an
+operation id a model made up is refused here as not an answer, because it
+has no schema the model could have read.
 
 ## What a run that names a setup is shown with
 
@@ -75,9 +114,11 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import httpx
+from kinds import ACCESS_REFUSED, OUT_OF_TRIES, TRIES, first_failure, kind_of, observed, tries
 from outcomes import ended_badly, faulted
 from setups import CONFIG, given
 
@@ -88,6 +129,7 @@ if TYPE_CHECKING:
 
     from thinker.case import Case, Step
     from thinker.conclusions import Conclusion
+    from thinker.pursuit import Pursuit
     from thinker.seams import Concluding, Gathering
 
 URL_VARIABLE: Final = "CORA_ARGO_URL"
@@ -111,16 +153,23 @@ treated as not an answer at all.
 INSTRUCTION: Final = (
     "You advise a synchrotron tomography beamline. You are given one execution, "
     "what it was asked to do, how it ended, what has been tried before, and the "
-    "schema of the operation that can be run again.\n\n"
+    "schema of the operation that can be run again. A question a pursuit asked "
+    "also carries the pursuit: its goal, the places and compute places it allows, "
+    "its budget, and its earlier rounds. A step that broke may name a kind of "
+    "failure: place-unavailable means another allowed place may work, and "
+    "input-unusable means what made the input has to run again.\n\n"
     "Answer with exactly one JSON object and nothing else. No prose, no code "
     "fence, no explanation outside the object.\n\n"
     '{"conclusion": "propose|stop|abstain|refer", "reason": "one sentence", '
     '"parameters": {}}\n\n'
+    "To propose several runs as one plan, give runs instead of parameters: "
+    '{"runs": [{"operation_id": "...", "parameters": {}}]}, naming only operations '
+    "whose schemas you were given, in the order they are to run.\n\n"
     "Use propose only when another run is worth doing, and then parameters must "
     "satisfy the operation schema you were given, including every required "
     "property and every stated bound. Use stop when the objective is met. Use "
     "abstain when nothing here warrants another run. Use refer when a person "
-    "should look. Include parameters only for propose."
+    "should look. Include parameters or runs only for propose."
 )
 
 UNPINNED: Final = "not known: the record does not say which revision of the setup this run used"
@@ -164,13 +213,7 @@ class Argo:
         """Say what should happen next, given what happened."""
         broken = [step for step in case.steps if faulted(step)]
         if broken:
-            return Refer(
-                said=(
-                    f"{len(broken)} of {len(case.steps)} steps did not go well: "
-                    f"{_listed(broken)}. The record says so, so this was not asked "
-                    "of a model."
-                )
-            )
+            return self._after_failure(case, broken)
 
         unreached = case.unreached()
         if unreached and case.ended:
@@ -194,7 +237,40 @@ class Argo:
             return Abstain(said="Nothing here asked an engine to run, so there is no run to weigh.")
 
         answered = self._ask(_prompt(case, runs[-1], self._context(case, runs[-1])))
-        return _conclusion(answered, runs[-1])
+        return _conclusion(answered, runs[-1], _operations(case))
+
+    def _after_failure(self, case: Case, broken: Sequence[Step]) -> Conclusion:
+        """Refer what nothing can try again after, and ask about the rest."""
+        failed = broken[0]
+        kind = kind_of(failed)
+        if case.pursuit is None or kind is None:
+            return Refer(
+                said=(
+                    f"{len(broken)} of {len(case.steps)} steps did not go well: "
+                    f"{_listed(broken)}. The record says so, so this was not asked "
+                    "of a model."
+                )
+            )
+        if kind == ACCESS_REFUSED:
+            return Refer(
+                said=(
+                    f"Step {failed.index} was refused access, which only a person can "
+                    "grant, so this was not asked of a model."
+                ),
+                grounds=ACCESS_REFUSED,
+            )
+        tried = tries(case, kind)
+        if tried > TRIES:
+            return Refer(
+                said=(
+                    f"Step {failed.index} failed as {kind} {tried} times in this pursuit, "
+                    f"past the {TRIES} tries any profile here makes for one kind. "
+                    f"{_history(case)}"
+                ),
+                grounds=OUT_OF_TRIES,
+            )
+        answered = self._ask(_prompt(case, failed, self._context(case, failed)))
+        return _grounded(_conclusion(answered, failed, _operations(case)), kind)
 
     def _context(self, case: Case, run: Step) -> Mapping[str, Any]:
         """What the record can add, or nothing if there is no record to read.
@@ -214,8 +290,14 @@ class Argo:
         # puts on an execution is known.
         walked = cast("Sequence[Mapping[str, Any]]", execution.get("steps") or [])
         operation = str(self._operation(case) or "")
+        others = [named for named in _operations(case) if named != operation]
         return {
             "operation_schema": self._record.operation_schema(operation) if operation else {},
+            **(
+                {"other_operation_schemas": {o: self._record.operation_schema(o) for o in others}}
+                if others
+                else {}
+            ),
             "datasets_this_run_produced": [
                 {
                     "step": index,
@@ -227,7 +309,14 @@ class Argo:
         }
 
     def _operation(self, case: Case) -> object:
-        """The operation the last run named, for asking about its schema."""
+        """The operation the step being weighed named, for asking about its schema.
+
+        That is the step a failure broke on when there is one, and the last
+        run otherwise.
+        """
+        failed = first_failure(case)
+        if failed is not None and failed.asked.get("kind") == RUN:
+            return failed.asked.get("operation_id")
         runs = [step for step in case.steps if step.asked.get("kind") == RUN]
         return runs[-1].asked.get("operation_id") if runs else None
 
@@ -280,7 +369,7 @@ def _text(body: Any) -> str:
     raise NotAnAnswerError(f"the gateway returned a body with no text in it: {shown}")
 
 
-def _conclusion(answered: str, run: Step) -> Conclusion:
+def _conclusion(answered: str, run: Step, named: Sequence[str] = ()) -> Conclusion:
     """Turn the model's words into one of four conclusions, or refuse them.
 
     Strict on purpose. A lenient parse here is the route by which an
@@ -309,6 +398,9 @@ def _conclusion(answered: str, run: Step) -> Conclusion:
     if word == "abstain":
         return Abstain(said=said)
 
+    planned = said_object.get("runs")
+    if planned is not None:
+        return Propose(runs=_planned(planned, named), said=said)
     parameters = said_object.get("parameters")
     if not isinstance(parameters, dict) or not parameters:
         raise NotAnAnswerError("the gateway proposed a run and named no parameters for it")
@@ -326,6 +418,60 @@ def _conclusion(answered: str, run: Step) -> Conclusion:
     )
 
 
+def _planned(planned: object, named: Sequence[str]) -> tuple[Run, ...]:
+    """A proposed plan's runs, each naming an operation the model was shown.
+
+    Refused whole rather than trimmed: a plan with one run dropped is a
+    different plan, and not one anything advised.
+    """
+    if not isinstance(planned, list) or not planned:
+        raise NotAnAnswerError("the gateway proposed a plan with no runs in it")
+    runs: list[Run] = []
+    for item in cast("list[Any]", planned):
+        if not isinstance(item, dict):
+            raise NotAnAnswerError("a run in the proposed plan is not an object")
+        run = cast("dict[str, Any]", item)
+        operation = str(run.get("operation_id", ""))
+        parameters = run.get("parameters")
+        if operation not in named:
+            raise NotAnAnswerError(f"the plan names {operation!r}, which no execution here ran")
+        if not isinstance(parameters, dict) or not parameters:
+            raise NotAnAnswerError(f"the plan runs {operation!r} and names no parameters for it")
+        runs.append(
+            Run(
+                operation_id=operation,
+                parameters=cast_parameters(cast("dict[str, Any]", parameters)),
+            )
+        )
+    return tuple(runs)
+
+
+def _grounded(conclusion: Conclusion, kind: str) -> Conclusion:
+    """The conclusion with the failure's kind as its grounds."""
+    return replace(conclusion, grounds=kind)
+
+
+def _operations(case: Case) -> list[str]:
+    """Every operation a run in this case or its pursuit's executions named, first seen first."""
+    named: dict[str, None] = {}
+    for seen in observed(case):
+        for step in seen.steps:
+            operation = step.asked.get("operation_id")
+            if step.asked.get("kind") == RUN and operation:
+                named[str(operation)] = None
+    return list(named)
+
+
+def _history(case: Case) -> str:
+    """What the pursuit's executions failed as, in order, for a person picking it up."""
+    failures = [
+        f"{seen.execution_id} {kind_of(failed) or 'unclassified'}"
+        for seen in observed(case)
+        if (failed := first_failure(seen)) is not None
+    ]
+    return "Failures so far: " + "; ".join(failures) + "."
+
+
 def cast_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
     """The proposed parameters, with their keys as strings.
 
@@ -337,7 +483,7 @@ def cast_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
     return {str(name): value for name, value in parameters.items()}
 
 
-def _listed(steps: list[Step]) -> str:
+def _listed(steps: Sequence[Step]) -> str:
     """The steps by index and the word each ended on, for a `said`."""
     return ", ".join(f"step {step.index} {ended_badly(step)}" for step in steps)
 
@@ -351,11 +497,36 @@ def _prompt(case: Case, run: Step, context: Mapping[str, Any]) -> str:
             "execution_ended": case.ended,
             "steps": [_shown(step) for step in case.steps],
             "operation_to_run_again": run.asked.get("operation_id"),
+            **({"pursuit": _pursued(case.pursuit)} if case.pursuit is not None else {}),
             **context,
         },
         indent=2,
         default=str,
     )
+
+
+def _pursued(pursuit: Pursuit) -> dict[str, Any]:
+    """The pursuit as the model is shown it: what it allows and what it has seen."""
+    return {
+        "goal": pursuit.goal,
+        "beamline": pursuit.beamline,
+        "places": list(pursuit.places),
+        "compute_places": list(pursuit.compute_places),
+        "budget": dict(pursuit.budget),
+        "spent": dict(pursuit.spent),
+        "tries_per_kind_of_failure": TRIES,
+        "earlier_rounds": [
+            {
+                "round": turn.index,
+                "execution_id": turn.execution_id,
+                "outcome": turn.outcome,
+                "steps": [_shown(step) for step in turn.observed.steps]
+                if turn.observed is not None
+                else "not read",
+            }
+            for turn in pursuit.earlier()
+        ],
+    }
 
 
 def _shown(step: Step) -> dict[str, Any]:
@@ -374,6 +545,9 @@ def _shown(step: Step) -> dict[str, Any]:
             values = given(step, declared)
             shown["given"] = dict(values) if values is not None else UNPINNED
     shown["ended"] = ended_badly(step)
+    kind = kind_of(step)
+    if kind is not None:
+        shown["failed_as"] = kind
     return shown
 
 

@@ -130,8 +130,8 @@ def _member(module: Path, enumeration: str, member: str) -> str:
 
 def _folders() -> tuple[str, str]:
     """The two folders the profile names for one execution, spelled as it spells them."""
-    runs, processed = _word("RUNS"), _word("PROCESSED")
-    return f"{runs}/{AN_EXECUTION}/", f"{runs}/{AN_EXECUTION}{processed}/"
+    scans, results, processed = _word("SCANS"), _word("RESULTS"), _word("PROCESSED")
+    return f"{scans}/{AN_EXECUTION}/", f"{results}/{AN_EXECUTION}{processed}/"
 
 
 def test_every_side_still_declares_what_this_rule_compares() -> None:
@@ -175,22 +175,22 @@ def test_the_plan_names_where_each_run_works_by_the_parameters_the_register_says
 
 def test_every_value_the_plan_sends_is_spelled_the_way_its_parameter_allows() -> None:
     scanned, processed = _folders()
-    sent = {
-        "COLLECT": {
-            "CONFIG": _word("COLLECTION"),
-            "AT": _word("HOME"),
-            "OUTPUT": scanned,
-        },
-        "MOVE": {"PATH": scanned},
-        "PROCESS": {
-            "CONFIG": _word("PROCESSING"),
-            "AT": _word("COMPUTE"),
-            "INPUT": scanned,
-            "OUTPUT": processed,
-        },
-    }
+    sent = [
+        ("COLLECT", {"CONFIG": _word("COLLECTION"), "AT": _word("HOME"), "OUTPUT": scanned}),
+        ("MOVE", {"PATH": scanned}),
+        (
+            "PROCESS",
+            {
+                "CONFIG": _word("PROCESSING"),
+                "AT": _word("COMPUTE"),
+                "INPUT": scanned,
+                "OUTPUT": processed,
+            },
+        ),
+        ("MOVE", {"PATH": processed}),
+    ]
 
-    for name, values in sent.items():
+    for name, values in sent:
         properties = _declared(_word(name))["parameters_schema"]["properties"]
         for parameter, value in values.items():
             pattern = properties[_word(parameter)].get("pattern")

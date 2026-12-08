@@ -24,10 +24,12 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from outcomes import faulted
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from thinker.case import Step
+    from thinker.case import Case, Step
 
 PLACE_UNAVAILABLE: Final = "place-unavailable"
 """The place a step reached for could not take the work, so another may."""
@@ -47,6 +49,19 @@ KINDS: Final[Mapping[str, str]] = MappingProxyType(
 )
 """Each class a conductor raises for a kind, and the word for that kind."""
 
+TRIES: Final = 2
+"""How many times one pursuit tries again after one kind of failure.
+
+The third failure of a kind refers the pursuit to a person with what each
+execution failed as, rather than spending more beam time or compute on a
+cause the earlier tries have not cured. Every profile that reads kinds
+counts by this one number, so two of them cannot come to give a pursuit
+different numbers of tries.
+"""
+
+OUT_OF_TRIES: Final = "out-of-tries"
+"""The grounds an answer gives when that limit is what stopped it."""
+
 
 def kind_of(step: Step) -> str | None:
     """The kind a broken step's cause names, or None for a cause that names none.
@@ -61,4 +76,40 @@ def kind_of(step: Step) -> str | None:
     return KINDS.get(became.cause.split(":", 1)[0].strip())
 
 
-__all__ = ["ACCESS_REFUSED", "INPUT_UNUSABLE", "KINDS", "PLACE_UNAVAILABLE", "kind_of"]
+def observed(case: Case) -> list[Case]:
+    """Every execution the case's pursuit has observed, earliest first, this one last."""
+    pursuit = case.pursuit
+    earlier = [] if pursuit is None else [turn.observed for turn in pursuit.earlier()]
+    return [*(seen for seen in earlier if seen is not None), case]
+
+
+def first_failure(seen: Case) -> Step | None:
+    """The step an execution's walk stopped on, if it stopped on one.
+
+    Only the first, because the walk stops at the first failure, and
+    anything broken after it was reported by an engine, which names no kind.
+    """
+    return next((step for step in seen.steps if faulted(step)), None)
+
+
+def tries(case: Case, kind: str) -> int:
+    """How many executions in this pursuit, this one included, failed first as this kind."""
+    return sum(
+        1
+        for seen in observed(case)
+        if (failed := first_failure(seen)) is not None and kind_of(failed) == kind
+    )
+
+
+__all__ = [
+    "ACCESS_REFUSED",
+    "INPUT_UNUSABLE",
+    "KINDS",
+    "OUT_OF_TRIES",
+    "PLACE_UNAVAILABLE",
+    "TRIES",
+    "first_failure",
+    "kind_of",
+    "observed",
+    "tries",
+]

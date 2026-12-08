@@ -28,9 +28,9 @@ if TYPE_CHECKING:
 THINKING = Path(__file__).resolve().parents[1] / "infra" / "thinking"
 
 EXECUTION = "01a0f82d-21ef-7050-b28f-5251a1e83f5b"
-SCANNED = "runs/earlier/"
-FRESH_SCAN = f"runs/{EXECUTION}/"
-FRESH_REC = f"runs/{EXECUTION}_rec/"
+SCANNED = "data/runs/earlier/"
+FRESH_SCAN = f"data/runs/{EXECUTION}/"
+FRESH_REC = f"analysis/runs/{EXECUTION}_rec/"
 
 OPERATIONS: dict[str, list[dict[str, object]]] = {
     "collect": [{"operation_id": "op-collect", "name": "collect", "status": "Active"}],
@@ -39,6 +39,8 @@ OPERATIONS: dict[str, list[dict[str, object]]] = {
 }
 
 DONE = Outcome("Done", None, None)
+
+RESULT = "analysis/runs/x_rec/"
 
 
 def _broke(cause: str) -> Outcome:
@@ -80,7 +82,7 @@ def _move(to: str, became: Outcome = DONE) -> Step:
 
 
 def _process(at: str, became: Outcome) -> Step:
-    parameters = {"config": "tomocupy-19bm", "at": at, "input": SCANNED, "output": "runs/x_rec/"}
+    parameters = {"config": "tomocupy-19bm", "at": at, "input": SCANNED, "output": RESULT}
     return _run(2, "op-process", parameters, became)
 
 
@@ -175,6 +177,7 @@ def test_a_destination_down_moves_the_scan_to_the_next_granted_place_instead() -
             "op-process",
             {"config": "tomocupy-19bm", "at": "polaris", "input": SCANNED, "output": FRESH_REC},
         ),
+        Run("op-move", {"path": FRESH_REC, "from": "polaris", "to": "19-bm"}),
     )
 
 
@@ -229,6 +232,31 @@ def test_a_later_try_finds_the_scan_through_a_plan_that_had_no_collect() -> None
     assert conclusion.runs[0] == Run("op-move", {"path": SCANNED, "from": "19-bm", "to": "alcf"})
 
 
+def _back(became: Outcome) -> Step:
+    return _run(3, "op-move", {"path": RESULT, "from": "alcf", "to": "19-bm"}, became)
+
+
+def test_a_move_back_that_found_home_unavailable_is_tried_again_alone() -> None:
+    case = _pursued((*_plan_that(), _back(UNAVAILABLE)), _pursuit())
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Propose)
+    assert conclusion.grounds == "place-unavailable"
+    assert conclusion.runs == (Run("op-move", {"path": RESULT, "from": "alcf", "to": "19-bm"}),)
+
+
+def test_a_failed_move_back_does_not_rule_the_beamline_out_as_a_compute_place() -> None:
+    before = _earlier("exec-0", (*_plan_that(), _back(UNAVAILABLE)))
+    pursuit = _pursuit(before, compute=("alcf", "19-bm"))
+    case = _pursued(_plan_that(processed=UNAVAILABLE), pursuit)
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Propose)
+    assert [run.parameters["at"] for run in conclusion.runs] == ["19-bm"]
+
+
 def test_unusable_input_scans_again_into_a_fresh_folder() -> None:
     case = _pursued(_plan_that(processed=UNUSABLE), _pursuit())
 
@@ -243,6 +271,7 @@ def test_unusable_input_scans_again_into_a_fresh_folder() -> None:
             "op-process",
             {"config": "tomocupy-19bm", "at": "alcf", "input": FRESH_SCAN, "output": FRESH_REC},
         ),
+        Run("op-move", {"path": FRESH_REC, "from": "alcf", "to": "19-bm"}),
     )
 
 

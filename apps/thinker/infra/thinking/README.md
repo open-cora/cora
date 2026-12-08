@@ -17,7 +17,7 @@ a deployment with a model behind the seam writes its own and points
 | `argo:inference` | those four | asking a model through the gateway this facility runs |
 
 Every proposal is a plan. The ladder and the gateway profile put forward a
-plan of one run; the chain puts forward three.
+plan of one run; the chain puts forward four.
 
 `outcomes.py` holds the record's words for how a step ended and the one
 judgement on them, because every profile has to answer the same first
@@ -79,22 +79,31 @@ covers them. So this cannot run anything by itself.
 
 The same first three rules, then a chain written for one beamline: a clean
 execution there is answered with a scan, the move of what it wrote to the
-computing facility, and the processing of it there, put forward together.
+computing facility, the processing of it there, and the move of the result
+back, put forward together.
 
 ```
     the execution ran at another beamline                 ->  Abstain
     a step that did not finish                            ->  Refer
-    its last run was a process, an objective given        ->  Stop
-    its last run was a process, no objective              ->  Abstain
+    it ended on a process or its move back, an objective  ->  Stop
+    it ended on a process or its move back, no objective  ->  Abstain
     not exactly one active operation under each name      ->  Refer
     otherwise                                             ->  Propose the plan
 ```
 
 ```
-    collect  config smoke-19bm     at 19-bm    output runs/<id>/
-    move     path runs/<id>/       from 19-bm  to alcf
-    process  config tomocupy-19bm  at alcf     input runs/<id>/  output runs/<id>_rec/
+    collect  config smoke-19bm               at 19-bm    output data/runs/<id>/
+    move     path data/runs/<id>/            from 19-bm  to alcf
+    process  config tomocupy-19bm            at alcf     input data/runs/<id>/
+                                                         output analysis/runs/<id>_rec/
+    move     path analysis/runs/<id>_rec/    from alcf   to 19-bm
 ```
+
+The beamline's place is rooted at the experiment's folder, where the scans
+and the reconstructions sit in two folders beside each other, so the scan is
+written under one and the processing under the other. A move keeps a path
+the same at both ends, which is why the processing writes at the computing
+place under the name its result is to have at home.
 
 The id is that of the execution the question was about, and every path is
 placed before the first step runs, because the procedure a plan becomes has
@@ -127,14 +136,18 @@ tries what the pursuit grants first:
     no granted compute place left untried           ->  Refer, place-unavailable
     input unusable                                  ->  Propose the plan again
     a place unavailable, no scan taken yet          ->  Refer, place-unavailable
+    the move back found its destination unavailable ->  Propose that move again
     a place unavailable                             ->  Propose the scan onward
 ```
 
 The word after each is the grounds the answer carries. Unusable input is
 scanned again into a fresh folder. An unavailable place is replaced by the
 next compute place the pursuit grants that it has not already found
-unavailable, and the scan already taken is moved there and processed, or
-processed where it is when that place is the beamline's own. The kinds are
+unavailable, and the scan already taken is moved there, processed and the
+result moved back, or processed where it is when that place is the
+beamline's own. A move back that failed is tried alone, because what it
+carries is already processed, and does not rule the beamline out as a
+place to process. The kinds are
 read from the conductor's class names, spelled in the kinds module beside this one, which a check
 in the development tree compares with the conductor's own table.
 
@@ -177,9 +190,26 @@ measured against.
 
 **It does not ask the model whether the run went wrong.** The record holds
 two claims about how each step ended and `outcomes` already reads them, so
-that is a lookup, not a judgement. A broken step or a failed engine is
-referred before a prompt is built, which also means a gateway that is down
-or misconfigured cannot turn a failed run into a request for more of it.
+that is a lookup, not a judgement.
+
+**Nor whether a failure is worth trying again after.** It decides that the
+way the chain does, from the same kinds module and the same number of
+tries, so the two cannot treat one pursuit differently. A failure with no
+pursuit behind it, a cause that names no kind, refused access and a third
+failure of one kind are all referred before a prompt is built, so a
+gateway that is down or misconfigured cannot turn any of them into a
+request for more. Any other named kind inside a pursuit is asked about,
+and whatever comes back carries that kind as its grounds, chosen in code
+rather than taken from the model.
+
+**It shows the model the pursuit.** Its goal, the places and compute places
+it grants, its budget and what it has spent, and every earlier round with
+the steps that round observed. Each broken step is shown with the kind its
+cause names. The schema of every operation an execution here ran is shown,
+and an answer may propose a plan of several runs naming any of them; one
+naming an operation nothing here ran is not an answer. Whether a plan's
+places are ones the pursuit grants is the keeper's to check, and it checks
+when the round closes.
 
 **It shows the model what a run was given, not only what it asked for.** A
 run that names a setup asks for a name and perhaps an override, and went

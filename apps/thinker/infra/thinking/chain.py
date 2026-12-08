@@ -1,10 +1,11 @@
-"""A thinking that answers a clean execution with a plan: collect, move, process.
+"""A thinking that answers a clean execution with a plan: collect, move, process, move back.
 
 The third profile, and the first whose proposal is longer than one run.
 The ladder asks for the run it just read again with one value raised.
-This one answers a clean execution at one beamline with three runs put
+This one answers a clean execution at one beamline with four runs put
 forward together: a scan there, the move of what the scan wrote to the
-computing facility, and the processing of it there. When the question
+computing facility, the processing of it there, and the move of what the
+processing wrote back to the beamline. When the question
 about that plan's own execution comes back, it reads how each step ended
 and what custody recorded against each, and stops.
 
@@ -21,8 +22,8 @@ procedure, rather than anybody's judgement.
     steps not reached and the execution still open        ->  Abstain
     the execution ran at another beamline                 ->  Abstain
     a step that did not finish                            ->  Refer
-    its last run was a process, an objective given        ->  Stop
-    its last run was a process, no objective              ->  Abstain
+    it ended on a process or its move back, an objective  ->  Stop
+    it ended on a process or its move back, no objective  ->  Abstain
     not exactly one active operation under each name      ->  Refer
     otherwise                                             ->  Propose the plan
 ```
@@ -47,6 +48,7 @@ and only the first broken step is read, because a walk stops there.
     no granted compute place left untried           ->  Refer, place-unavailable
     input unusable                                  ->  Propose the plan again
     a place unavailable, no scan taken yet          ->  Refer, place-unavailable
+    the move back found its destination unavailable ->  Propose that move again
     a place unavailable                             ->  Propose the scan onward
 ```
 
@@ -63,15 +65,30 @@ found through whichever step of the failed plan names its folder at the
 beamline. Two tries per kind, then a person, with each execution's
 failure listed in the answer.
 
+A move back that found the beamline's place unavailable is tried alone
+again, because what it carries has already been processed and is sitting
+at the computing place. Such a failure is not counted against the
+beamline's place as somewhere to process: processing there and receiving
+a transfer there go through different machinery.
+
 ## The plan
 
 ```
-    collect  config smoke-19bm     at 19-bm    output runs/<id>/
-    move     path runs/<id>/       from 19-bm  to alcf
-    process  config tomocupy-19bm  at alcf     input runs/<id>/  output runs/<id>_rec/
+    collect  config smoke-19bm               at 19-bm    output data/runs/<id>/
+    move     path data/runs/<id>/            from 19-bm  to alcf
+    process  config tomocupy-19bm            at alcf     input data/runs/<id>/
+                                                         output analysis/runs/<id>_rec/
+    move     path analysis/runs/<id>_rec/    from alcf   to 19-bm
 ```
 
-The id is that of the execution the question was about. Every path is
+The id is that of the execution the question was about. The beamline's
+place is rooted at the experiment's folder, which holds the scans in one
+folder and the reconstructions in another, and the archive keeps them
+that way, so the scan is written under the first and the processing under
+the second. A move keeps a path the same at both ends, so the processing
+writes at the computing place under the same name its result is to have
+at home, and the move back carries it there. Processing at the beamline's
+own place writes there directly and needs neither move. Every path is
 placed before the first step runs, because the procedure a plan becomes
 is fixed then and has nowhere to carry a value from one step to the
 next: a run that reads what an earlier one wrote names that path itself.
@@ -86,7 +103,8 @@ refers that.
 
 ## What ends it
 
-An execution whose last run was a process. Which operation a step ran is
+An execution whose last run was a process, or a move to the beamline's
+place of the folder a process in it wrote. Which operation a step ran is
 read off the record by name, retired ones included, because a step
 walked before its operation was redefined cites the id it ran under.
 That is the end of a chain whoever composed it, and nothing here tries
@@ -97,8 +115,9 @@ a process wrote by looking, about once a minute, while the question about
 an execution is asked within moments of its closing, so what the process
 wrote may not be listed yet when the answer is written. A rule that
 waited for it would hold the pursuit on a race this side cannot win. So
-the answer says whether custody lists the process's output and how many
-datasets the steps produced, and stops either way.
+the answer says whether custody lists the process's output, and the
+returned copy when there is one, and how many datasets the steps
+produced, and stops either way.
 
 ## Why the names are spelled here
 
@@ -116,7 +135,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from kinds import ACCESS_REFUSED, INPUT_UNUSABLE, PLACE_UNAVAILABLE, kind_of
+from kinds import (
+    ACCESS_REFUSED,
+    INPUT_UNUSABLE,
+    OUT_OF_TRIES,
+    PLACE_UNAVAILABLE,
+    TRIES,
+    first_failure,
+    kind_of,
+    observed,
+    tries,
+)
 from outcomes import COMPLETED, DONE, HANDED_OFF, ended_badly, faulted
 from setups import CONFIG
 
@@ -159,8 +188,11 @@ PATH: Final = "path"
 FROM: Final = "from"
 TO: Final = "to"
 
-RUNS: Final = "runs"
-"""The folder at each place every plan writes under."""
+SCANS: Final = "data/runs"
+"""The folder, under each place's root, a plan's scans are written under."""
+
+RESULTS: Final = "analysis/runs"
+"""The folder, under each place's root, a plan's processing writes under."""
 
 PROCESSED: Final = "_rec"
 """What the processed folder's name adds to the scan folder's."""
@@ -168,24 +200,13 @@ PROCESSED: Final = "_rec"
 ACTIVE: Final = "Active"
 """The record's word for an operation a run may still cite."""
 
-TRIES: Final = 2
-"""How many times one pursuit tries an alternative for one kind of failure.
-
-The third failure of a kind refers the pursuit to a person with what each
-execution failed as, rather than spending more beam time or compute on a
-cause the alternatives have not cured.
-"""
-
-OUT_OF_TRIES: Final = "out-of-tries"
-"""The grounds an answer gives when that limit is what stopped it."""
-
 PLACE: Final = "place"
 """The scheme custody files an address at a place under, as place:path."""
 
 
 @dataclass(frozen=True, slots=True)
 class Chain:
-    """Proposes a scan, its move and its processing, and stops once a process has run.
+    """Proposes a scan, its move, its processing and the move back, and stops once it has run.
 
     Holds the gathering seam, because a case says neither where its
     execution ran nor which operations a plan's runs are written with.
@@ -239,8 +260,11 @@ class Chain:
 
         runs = [step for step in case.steps if step.asked.get("kind") == RUN]
         processes = {str(row.get("operation_id")) for row in self.gathering.operations(PROCESS)}
-        if runs and str(runs[-1].asked.get("operation_id")) in processes:
-            return _ended(case, runs[-1])
+        ran = [step for step in runs if str(step.asked.get("operation_id")) in processes]
+        if ran and runs[-1] is ran[-1]:
+            return _ended(case, ran[-1], None)
+        if ran and _returns(runs[-1], ran[-1]):
+            return _ended(case, ran[-1], runs[-1])
 
         operations = self._operations()
         if isinstance(operations, Refer):
@@ -251,8 +275,8 @@ class Chain:
             runs=_plan(operations, case.execution_id, COMPUTE),
             said=(
                 f"Every step finished at {BEAMLINE}. Putting forward a scan there "
-                f"into {scanned}, its move to {COMPUTE}, and its processing there "
-                f"into {processed}, as one plan."
+                f"into {scanned}, its move to {COMPUTE}, its processing there "
+                f"into {processed}, and the move of that back, as one plan."
             ),
         )
 
@@ -275,11 +299,11 @@ class Chain:
                 ),
                 grounds=ACCESS_REFUSED,
             )
-        tries = _tries(case, kind)
-        if tries > TRIES:
+        tried = tries(case, kind)
+        if tried > TRIES:
             return Refer(
                 said=(
-                    f"Step {failed.index} failed as {kind} for the {_nth(tries)} time in "
+                    f"Step {failed.index} failed as {kind} for the {_nth(tried)} time in "
                     f"this pursuit, past the {TRIES} tries this profile makes for one "
                     f"kind. {_history(case)}"
                 ),
@@ -299,6 +323,17 @@ class Chain:
         if isinstance(operations, Refer):
             return operations
 
+        if kind == PLACE_UNAVAILABLE and _homeward(failed):
+            return Propose(
+                runs=(Run(operations[MOVE], dict(_parameters(failed))),),
+                said=(
+                    f"Step {failed.index} could not carry what was processed back to "
+                    f"{HOME}. It is already processed, so only the move is tried "
+                    f"again. This is try {tried} of {TRIES} for {kind}."
+                ),
+                grounds=PLACE_UNAVAILABLE,
+            )
+
         place = _alternative(case.pursuit, _failed_places(case))
         if place is None:
             return Refer(
@@ -317,7 +352,7 @@ class Chain:
                 said=(
                     f"Step {failed.index} could not use what it was handed, so the scan "
                     f"is taken again at {BEAMLINE} into {scanned} and processed at "
-                    f"{place} into {processed}. This is try {tries} of {TRIES} for "
+                    f"{place} into {processed}. This is try {tried} of {TRIES} for "
                     f"{kind}."
                 ),
                 grounds=INPUT_UNUSABLE,
@@ -338,7 +373,7 @@ class Chain:
             said=(
                 f"Step {failed.index} found{_at(failed)} unavailable. The scan in "
                 f"{scanned} is processed at {place} instead, into {processed}, "
-                f"without scanning again. This is try {tries} of {TRIES} for {kind}."
+                f"without scanning again. This is try {tried} of {TRIES} for {kind}."
             ),
             grounds=PLACE_UNAVAILABLE,
         )
@@ -372,33 +407,12 @@ def _referred(case: Case, broken: Sequence[Step]) -> Refer:
     )
 
 
-def _observed(case: Case) -> list[Case]:
-    """Every execution the pursuit has observed, earliest first, this one last."""
-    pursuit = case.pursuit
-    earlier = [] if pursuit is None else [turn.observed for turn in pursuit.earlier()]
-    return [*(seen for seen in earlier if seen is not None), case]
-
-
-def _first_failure(seen: Case) -> Step | None:
-    """The step an execution's walk stopped on, if it stopped on one."""
-    return next((step for step in seen.steps if faulted(step)), None)
-
-
-def _tries(case: Case, kind: str) -> int:
-    """How many executions in this pursuit, this one included, failed first as this kind."""
-    return sum(
-        1
-        for seen in _observed(case)
-        if (failed := _first_failure(seen)) is not None and kind_of(failed) == kind
-    )
-
-
 def _failed_places(case: Case) -> set[str]:
     """Every place this pursuit has found unavailable, this execution included."""
     found: set[str] = set()
-    for seen in _observed(case):
-        failed = _first_failure(seen)
-        if failed is not None and kind_of(failed) == PLACE_UNAVAILABLE:
+    for seen in observed(case):
+        failed = first_failure(seen)
+        if failed is not None and kind_of(failed) == PLACE_UNAVAILABLE and not _homeward(failed):
             place = _place(failed)
             if place is not None:
                 found.add(place)
@@ -434,6 +448,17 @@ def _place(step: Step) -> str | None:
     parameters = _parameters(step)
     reached = parameters.get(TO) if TO in parameters else parameters.get(AT)
     return reached if isinstance(reached, str) else None
+
+
+def _homeward(step: Step) -> bool:
+    """Whether a step is a move to the beamline's place, which only a move back is."""
+    parameters = _parameters(step)
+    return parameters.get(TO) == HOME and FROM in parameters
+
+
+def _returns(last: Step, process: Step) -> bool:
+    """Whether the last run carried what a process wrote back to the beamline's place."""
+    return _homeward(last) and _parameters(last).get(PATH) == _parameters(process).get(OUTPUT)
 
 
 def _at(step: Step) -> str:
@@ -477,8 +502,8 @@ def _history(case: Case) -> str:
     """What the pursuit's executions failed as, in order, for a person picking it up."""
     failures = [
         f"{seen.execution_id} {kind_of(failed) or 'unclassified'}{_at(failed)}"
-        for seen in _observed(case)
-        if (failed := _first_failure(seen)) is not None
+        for seen in observed(case)
+        if (failed := first_failure(seen)) is not None
     ]
     return "Failures so far: " + "; ".join(failures) + "."
 
@@ -500,7 +525,7 @@ def _active(rows: Sequence[Mapping[str, object]]) -> list[str]:
 
 def _folders(observed: str) -> tuple[str, str]:
     """Where the scan writes and where its processing writes, named for the execution."""
-    return f"{RUNS}/{observed}/", f"{RUNS}/{observed}{PROCESSED}/"
+    return f"{SCANS}/{observed}/", f"{RESULTS}/{observed}{PROCESSED}/"
 
 
 def _plan(operations: Mapping[str, str], observed: str, compute: str) -> tuple[Run, ...]:
@@ -515,10 +540,10 @@ def _plan(operations: Mapping[str, str], observed: str, compute: str) -> tuple[R
 def _onward(
     operations: Mapping[str, str], scanned: str, processed: str, compute: str
 ) -> tuple[Run, ...]:
-    """The scan's move to where it is processed, and the processing there.
+    """The scan's move to where it is processed, the processing there, and the move back.
 
-    No move when it is processed at the beamline's own place, because the
-    scan is already there.
+    No move either way when it is processed at the beamline's own place,
+    because the scan is already there and so is what processing it writes.
     """
     process = Run(
         operations[PROCESS],
@@ -526,52 +551,59 @@ def _onward(
     )
     if compute == HOME:
         return (process,)
-    return (Run(operations[MOVE], {PATH: scanned, FROM: HOME, TO: compute}), process)
+    return (
+        Run(operations[MOVE], {PATH: scanned, FROM: HOME, TO: compute}),
+        process,
+        Run(operations[MOVE], {PATH: processed, FROM: compute, TO: HOME}),
+    )
 
 
-def _ended(case: Case, process: Step) -> Conclusion:
-    """The answer for an execution whose last run was a process and whose every step finished.
+def _ended(case: Case, process: Step, returned: Step | None) -> Conclusion:
+    """The answer for an execution that ended on a process or its move back, every step finished.
 
     Stop with an objective and Abstain without one, because a case given
     no objective has nothing for a stop to say was met.
     """
     produced = sum(len(step.produced) for step in case.steps)
-    listed = _listing(process)
+    last = "a process" if returned is None else "the move back of what a process wrote"
+    listed = _listing(process, AT, OUTPUT, "its output")
+    if returned is not None:
+        listed += " " + _listing(returned, TO, PATH, "the copy carried home")
     if case.objective is None:
         return Abstain(
             said=(
-                f"Every step finished and the last was a process. {listed} No "
+                f"Every step finished and the last was {last}. {listed} No "
                 "objective was given, so there is nothing to say this met."
             )
         )
     return Stop(
         said=(
-            f"Every step finished and the last was a process, which ends the chain. "
+            f"Every step finished and the last was {last}, which ends the chain. "
             f"{listed} The steps produced {produced} datasets between them."
         )
     )
 
 
-def _listing(process: Step) -> str:
-    """Whether custody lists what the process wrote, against the process, in words."""
-    parameters = process.asked.get("parameters")
+def _listing(step: Step, place: str, folder: str, what: str) -> str:
+    """Whether custody lists, against a step, what it left at the place and folder it names."""
+    parameters = step.asked.get("parameters")
     if not isinstance(parameters, dict):
-        return "The process carried no parameters, so what it wrote cannot be looked for."
+        return f"Step {step.index} carried no parameters, so {what} cannot be looked for."
     named = cast("Mapping[str, object]", parameters)
-    at, output = named.get(AT), named.get(OUTPUT)
+    at, output = named.get(place), named.get(folder)
     if not isinstance(at, str) or not isinstance(output, str):
-        return "The process names no place and folder it wrote, so neither can be looked for."
+        return f"Step {step.index} names no place and folder, so {what} cannot be looked for."
     held = f"{at}:{output}"
     found = any(
         address.scheme == PLACE and address.value == held
-        for dataset in process.produced
+        for dataset in step.produced
         for address in dataset.addresses
     )
     if found:
-        return f"Custody lists its output at {held}."
+        return f"Custody lists {what} at {held}."
     return (
-        f"Custody does not list its output at {held} yet, which may only mean "
-        "it has not looked since the process finished."
+        f"Custody does not list {what} at {held} yet, which may only mean "
+        "it has not looked since the step finished."
     )
 
 
