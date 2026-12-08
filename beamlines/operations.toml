@@ -248,17 +248,16 @@ pattern = "^[^/].*/$"
 # the data announced, and custody, not the step, says which datasets those
 # bytes were.
 #
-# `from` and `to` enumerate the facility's places, and the list is a
-# facility fact for the reason operation names are: a place spelled two
-# ways would be two places, and the keeper refusing a name it does not
-# list turns a misspelling into a refused procedure rather than a refused
-# move.
+# `from` and `to` name places by a pattern, as `process` names its place,
+# and leave an unknown place to the engine. A conductor refuses a place
+# its own settings do not hold and a route it was not given, so the
+# facility's places are a fact of each conductor's settings rather than of
+# this schema, and a place added there needs no change here.
 #
-# The list is also frozen. The keeper keeps the schema an operation was
-# defined with, so a third place is not an edit here: it is a second
-# definition of `move`, and then a decision about which of the two every
-# procedure naming the word means. `process` below names its place by a
-# pattern for that reason, and leaves an unknown place to the engine.
+# They once enumerated two places. The keeper keeps the schema an
+# operation was defined with, so that list could not grow: a third place
+# took a second definition of `move` and the retirement of the first,
+# which is why this one names no list at all.
 
 
 [[operation]]
@@ -278,11 +277,11 @@ pattern = "^[^/]"
 
 [operation.parameters_schema.properties.from]
 type = "string"
-enum = ["19-bm", "alcf"]
+pattern = "^[a-z0-9][a-z0-9-]*$"
 
 [operation.parameters_schema.properties.to]
 type = "string"
-enum = ["19-bm", "alcf"]
+pattern = "^[a-z0-9][a-z0-9-]*$"
 
 # ## Processing data where it sits
 #
