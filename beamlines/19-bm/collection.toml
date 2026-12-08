@@ -37,3 +37,67 @@ RotationStep = 0.12
 [bounds.smoke-19bm]
 NumAngles = { minimum = 1 }
 ExposureTime = { minimum = 0, unit = { system = "udunits", code = "s", label = "seconds" } }
+
+# marmoset-mosaic re-scans the marmoset sample of the s4 run, one fly segment
+# per collect. The mosaic script beside the station positions every tile
+# through the scan server rather than the motors: it writes SampleInX,
+# SampleInY and SampleOutY, and the server drives the hexapod's X and Y
+# itself, so a collect needs no set step and no motor in the writable fence.
+# Each segment overrides the nine settings that change between segments:
+# the three positions, the rotation start, step and angle count, the two
+# field modes and the file name. The values written here are the first
+# segment of the plan, not a measurement.
+#
+# The rest is held whole for the run. Exposure is the s4 run's 0.018
+# seconds, so the two runs compare like for like, and SampleOutX is its 16
+# millimetres. The dark and flat counts, the flat axis, the flat exposure
+# rule and the return rotation are the station's values read before the
+# run.
+#
+# Two things this setup cannot hold. The folder is not here: the station's
+# server builds it from its own experiment settings at every scan, and the
+# data subfolder comes from the file name, so a collect with this setup
+# names no place and no output. And the file number belongs to the
+# detector's file plugin, which a collect does not write, so a run with this
+# setup expects the plugin's auto increment turned off by hand first. A
+# file name that already exists stops the server at an overwrite question
+# nobody is there to answer, so a segment collected again takes a new name,
+# which is what the attempt suffix in the pattern is for.
+#
+# The position bounds are the motors' soft limits, because the server's own
+# records carry none.
+
+[config.marmoset-mosaic]
+SampleInX = 0.8205
+SampleInY = -14.4651
+SampleOutY = -14.4651
+SampleOutX = 16.0
+ExposureTime = 0.018
+RotationStart = 0.0
+RotationStep = 0.0051416015625
+NumAngles = 25284
+DarkFieldMode = "None"
+FlatFieldMode = "None"
+NumDarkFields = 10
+NumFlatFields = 20
+FlatFieldAxis = "Both"
+DifferentFlatExposure = "Same"
+ReturnRotation = "Yes"
+FileName = "data/marmoset_s5_L4_r1_s1"
+
+[bounds.marmoset-mosaic]
+SampleInX = { minimum = -27.87, maximum = 27.13, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+SampleOutX = { minimum = -27.87, maximum = 27.13, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+SampleInY = { minimum = -19.78, maximum = 20.22, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+SampleOutY = { minimum = -19.78, maximum = 20.22, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+ExposureTime = { minimum = 0, unit = { system = "udunits", code = "s", label = "seconds" } }
+RotationStep = { minimum = 0 }
+NumAngles = { minimum = 1 }
+NumDarkFields = { minimum = 0 }
+NumFlatFields = { minimum = 0 }
+DarkFieldMode = { enum = ["None", "Start", "End", "Both"] }
+FlatFieldMode = { enum = ["None", "Start", "End", "Both"] }
+FlatFieldAxis = { enum = ["X", "Y", "Both"] }
+DifferentFlatExposure = { enum = ["Same", "Different"] }
+ReturnRotation = { enum = ["No", "Yes"] }
+FileName = { pattern = "^data/marmoset_s5_L[0-9]+_r[0-9]+_s[0-9]+(_a[0-9]+)?$" }
