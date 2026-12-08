@@ -31,8 +31,8 @@ from seed_setups import OPERATIONS_BY_REGISTER
 BEAMLINES = Path(__file__).parents[1]
 
 PINNED_SETUPS = {
-    ("19-bm", "collection.toml"): ["marmoset-mosaic", "smoke-19bm"],
-    ("19-bm", "processing.toml"): ["iri-smoke", "tomocupy-19bm"],
+    ("19-bm", "collection.toml"): ["marmoset-mosaic", "mosaic-segment", "smoke-19bm"],
+    ("19-bm", "processing.toml"): ["iri-smoke", "mosaic-batch", "tomocupy-19bm"],
 }
 """The setups each register holds, by beamline and register.
 

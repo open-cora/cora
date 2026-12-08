@@ -38,6 +38,13 @@ RotationStep = 0.12
 NumAngles = { minimum = 1 }
 ExposureTime = { minimum = 0, unit = { system = "udunits", code = "s", label = "seconds" } }
 
+# mosaic-segment collects one fly segment of a mosaic of any sample, one
+# segment per collect, and marmoset-mosaic below is the same setup written
+# for one sample before the mosaic was made general. A setup is revised and
+# never retired, so the keeper holds marmoset-mosaic for good, and it stays
+# written here for the record to have a register saying what it is. A new
+# plan names mosaic-segment.
+#
 # marmoset-mosaic re-scans the marmoset sample of the s4 run, one fly segment
 # per collect. The mosaic script beside the station positions every tile
 # through the scan server rather than the motors: it writes SampleInX,
@@ -101,3 +108,49 @@ FlatFieldAxis = { enum = ["X", "Y", "Both"] }
 DifferentFlatExposure = { enum = ["Same", "Different"] }
 ReturnRotation = { enum = ["No", "Yes"] }
 FileName = { pattern = "^data/marmoset_s5_L[0-9]+_r[0-9]+_s[0-9]+(_a[0-9]+)?$" }
+
+# mosaic-segment holds what marmoset-mosaic holds and differs in two
+# things. The positions and the file name are placeholders rather than
+# one sample's first segment, because a plan for any sample overrides
+# them in every segment, and the positions default to the stage's centre
+# so a step that forgets one scans the middle of the stage rather than
+# where some earlier sample sat. And the file name takes any sample's
+# name before the level, row and segment, so the person running a mosaic
+# names the sample while it is under way and no register changes for it.
+# The rest are this beamline's mosaic settings as the marmoset run used
+# them, each overridable within the same bounds.
+
+[config.mosaic-segment]
+SampleInX = 0.0
+SampleInY = 0.0
+SampleOutY = 0.0
+SampleOutX = 16.0
+ExposureTime = 0.018
+RotationStart = 0.0
+RotationStep = 0.0051416015625
+NumAngles = 25284
+DarkFieldMode = "None"
+FlatFieldMode = "None"
+NumDarkFields = 10
+NumFlatFields = 20
+FlatFieldAxis = "Both"
+DifferentFlatExposure = "Same"
+ReturnRotation = "Yes"
+FileName = "data/sample_L1_r1_s1"
+
+[bounds.mosaic-segment]
+SampleInX = { minimum = -27.87, maximum = 27.13, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+SampleOutX = { minimum = -27.87, maximum = 27.13, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+SampleInY = { minimum = -19.78, maximum = 20.22, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+SampleOutY = { minimum = -19.78, maximum = 20.22, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+ExposureTime = { minimum = 0, unit = { system = "udunits", code = "s", label = "seconds" } }
+RotationStep = { minimum = 0 }
+NumAngles = { minimum = 1 }
+NumDarkFields = { minimum = 0 }
+NumFlatFields = { minimum = 0 }
+DarkFieldMode = { enum = ["None", "Start", "End", "Both"] }
+FlatFieldMode = { enum = ["None", "Start", "End", "Both"] }
+FlatFieldAxis = { enum = ["X", "Y", "Both"] }
+DifferentFlatExposure = { enum = ["Same", "Different"] }
+ReturnRotation = { enum = ["No", "Yes"] }
+FileName = { pattern = "^data/[a-z0-9][a-z0-9-]*(_[a-z0-9][a-z0-9-]*)*_L[0-9]+_r[0-9]+_s[0-9]+(_a[0-9]+)?$" }
