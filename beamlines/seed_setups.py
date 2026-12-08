@@ -171,15 +171,26 @@ def canonical(document: Any) -> str:
     return json.dumps(document, sort_keys=True, separators=(",", ":"))
 
 
-def idempotency_key(beamline: str, operation: str, name: str, settings: dict[str, Any]) -> str:
+def idempotency_key(
+    beamline: str,
+    operation: str,
+    name: str,
+    settings: dict[str, Any],
+    schema: dict[str, Any],
+) -> str:
     """The key a definition is retried under, changing whenever what it defines does.
 
     Derived from the content as well as the name, so a retry of an
     interrupted run asks for exactly what it asked for, and an edited
     register is a new request rather than a reused key with a different
-    body, which the keeper refuses.
+    body, which the keeper refuses. The schema is part of the content: an
+    edit to a bound alone changes the body as surely as an edit to a value,
+    and the keeper holds a key even for a request it refused, so a
+    definition refused for its schema and sent again once the schema is
+    fixed would otherwise reuse the refused one's key.
     """
-    digest = hashlib.sha256(canonical(settings).encode()).hexdigest()
+    content = canonical({"settings": settings, "settings_schema": schema})
+    digest = hashlib.sha256(content.encode()).hexdigest()
     return str(uuid5(_KEY_NAMESPACE, f"{beamline}/{operation}/{name}/{digest}"))
 
 
@@ -232,7 +243,9 @@ def seed(
                     "settings": settings,
                     "settings_schema": schema,
                 },
-                headers={"Idempotency-Key": idempotency_key(beamline, operation, name, settings)},
+                headers={
+                    "Idempotency-Key": idempotency_key(beamline, operation, name, settings, schema)
+                },
             )
             response.raise_for_status()
             print(f"  {name!r}: defined as {response.json()['setup_id']}")
