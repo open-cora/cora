@@ -163,7 +163,8 @@ INSTRUCTION: Final = (
     '{"conclusion": "propose|stop|abstain|refer", "reason": "one sentence", '
     '"parameters": {}}\n\n'
     "To propose several runs as one plan, give runs instead of parameters: "
-    '{"runs": [{"operation_id": "...", "parameters": {}}]}, naming only operations '
+    '{"conclusion": "propose", "reason": "one sentence", "runs": '
+    '[{"operation_id": "...", "parameters": {}}]}, naming only operations '
     "whose schemas you were given, in the order they are to run.\n\n"
     "Use propose only when another run is worth doing, and then parameters must "
     "satisfy the operation schema you were given, including every required "
