@@ -23,7 +23,10 @@ again and then withdraws it, checking the filter at every step.
 
 The `held_for` reason rides along with the status and is checked with it,
 because a page of held pursuits that could not say which of the two
-conclusions held each one is a page a person cannot triage.
+conclusions held each one is a page a person cannot triage. One check holds
+a pursuit while a later round is still open, which is where reading the
+reason off the last round in opening order goes wrong: the projection takes
+it from the closing event, and the fold has to agree.
 """
 
 from collections.abc import Awaitable, Callable
@@ -251,6 +254,26 @@ async def check_a_referred_round_holds_the_pursuit_and_says_so(
     await _held_by(lookup, writer, RoundOutcome.REFERRED)
 
 
+async def check_a_pursuit_held_while_a_later_round_is_open_says_which_round_held_it(
+    lookup: PursuitSummaryLookup, writer: PursuitWriter
+) -> None:
+    pursuit_id = await _one_pursuit(writer, minute=0)
+    await writer.open_round(pursuit_id=pursuit_id, round_index=0, at=_EPOCH + timedelta(minutes=1))
+    await writer.open_round(pursuit_id=pursuit_id, round_index=1, at=_EPOCH + timedelta(minutes=2))
+    await writer.close_round(
+        pursuit_id=pursuit_id,
+        round_index=0,
+        outcome=RoundOutcome.REFERRED,
+        at=_EPOCH + timedelta(minutes=3),
+    )
+
+    page = await lookup.list_pursuits(status=None, beamline=None, limit=_PAGE, cursor=None)
+
+    (only,) = page.items
+    assert only.status is PursuitStatus.HELD
+    assert only.held_for is RoundOutcome.REFERRED
+
+
 async def check_resuming_clears_the_hold_and_its_reason(
     lookup: PursuitSummaryLookup, writer: PursuitWriter
 ) -> None:
@@ -471,6 +494,7 @@ CHECKS: tuple[Check, ...] = (
     check_a_completing_round_stops_the_pursuit_without_an_ending_stamp,
     check_a_stalled_round_holds_the_pursuit_and_says_so,
     check_a_referred_round_holds_the_pursuit_and_says_so,
+    check_a_pursuit_held_while_a_later_round_is_open_says_which_round_held_it,
     check_resuming_clears_the_hold_and_its_reason,
     check_withdrawing_stops_the_pursuit_and_stamps_when,
     check_withdrawing_a_held_pursuit_leaves_no_reason_behind,

@@ -56,13 +56,29 @@ one goal, and the budget counts rounds, so it would also spend twice as
 fast as the loop it was authorizing. Closing first is what keeps the loop
 sequential without anything having to hold a lock.
 
+## Why a spent pursuit is reported and not asked about
+
+Running out of a budget dimension stops nothing. It is a fact about a
+counter and the clock rather than something anybody did, so the record
+writes no event and no status for it, and the pursuit stays running with no
+round able to open until somebody withdraws it. Asking anyway is refused on
+every pass with the same conflict a driver sees when it loses a race, so the
+two would read alike in a log while one moves on by itself and the other
+never will. The record's read of a pursuit names the dimension that ran
+out, so a pass that finds one asks nothing and says which.
+
+It closes first all the same. A round answered before the budget ran out is
+the record's to act on, and closing one is not refused for a spent budget.
+
 ## What it does not decide
 
 Whether to go on. Only the record knows that: closing a round on an
 advancing answer leaves the pursuit running and dispatches work, and every
 other answer stops it or holds it. A pass reports what the close came to
-and asks again next time, which is why nothing here reads a budget or a
-status beyond the listing that produced the pursuit.
+and asks again next time, which is why nothing here reads a status beyond
+the listing that produced the pursuit. The one thing it reads about a
+budget is the record's own word that a dimension has run out, and that
+decides nothing the record has not already decided.
 """
 
 from __future__ import annotations
@@ -102,7 +118,7 @@ class Round:
 
 @dataclass(frozen=True, slots=True)
 class Pursuit:
-    """One authorization, in as much of it as a driver needs, which is its rounds.
+    """One authorization, as much of it as a driver needs: its rounds and whether it ran out.
 
     Not the goal, the scopes, the budget or the beamline. A driver states
     none of them and may not: they are read off the record when a round
@@ -110,10 +126,16 @@ class Pursuit:
     a copy of a permission, which is the one thing this process must not
     hold. Not even the beamline is needed to find the next thing to ask
     about, because that is the execution the pursuit itself dispatched.
+
+    `exhausted_by` is not the budget. It is the record's own name for the
+    first dimension with nothing left, read off the same response as the
+    rounds, and unset while every bounded one has room. A driver uses it
+    for one thing, which is not to ask.
     """
 
     pursuit_id: str
     rounds: tuple[Round, ...] = ()
+    exhausted_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,36 +236,50 @@ class Idled:
 
 
 @dataclass(frozen=True, slots=True)
+class Spent:
+    """A budget dimension has run out, so nothing is asked and nothing will be.
+
+    `dimension` is the record's name for it. The pursuit is still running,
+    and stays so until somebody withdraws it: no round can open on it, a
+    person's included.
+    """
+
+    pursuit_id: str
+    dimension: str
+
+
+@dataclass(frozen=True, slots=True)
 class Rejected:
     """The record would not open a round about the work this pursuit dispatched.
 
     Another driver may have asked first, and then the next pass finds that
     round open. The pursuit may have stopped or been held since it was
-    read. Or it may have spent a budget, which leaves it running, so it is
-    refused again on every pass.
+    read, or a budget may have run out in between, which the next pass
+    reports as spent.
     """
 
     pursuit_id: str
     execution_id: str
 
 
-Turn = Opened | Settled | Waited | Watched | Idled | Rejected
+Turn = Opened | Settled | Waited | Watched | Idled | Spent | Rejected
 """What one pass over one pursuit did.
 
-Six outcomes and not a boolean, because a caller logging this wants to
+Seven outcomes and not a boolean, because a caller logging this wants to
 tell a loop that is waiting from one that cannot go on without somebody.
 Waited and Watched move again on their own, once a thinker answers or the
 dispatched work ends. Idled does not: nothing moves it until a person
-opens a round.
+opens a round. Spent never moves again, and only withdrawing it ends it.
 """
 
 
 def turn_once(turning: Turning, pursuit: Pursuit) -> Turn:
     """Move one pursuit on by at most one step.
 
-    Closes an outstanding round when its answer has landed. Otherwise asks
-    about the execution the latest round dispatched, once that has ended,
-    and about nothing else. Does nothing else, and in particular does not
+    Closes an outstanding round when its answer has landed. Otherwise,
+    unless a budget has run out, asks about the execution the latest round
+    dispatched, once that has ended, and about nothing else. Does nothing
+    else, and in particular does not
     loop: a caller that wants the pursuit driven to a standstill calls
     again, which is also what a caller that crashed does when it comes
     back.
@@ -263,6 +299,9 @@ def turn_once(turning: Turning, pursuit: Pursuit) -> Turn:
             outcome=closed.outcome,
             dispatched_id=closed.dispatched_id,
         )
+
+    if pursuit.exhausted_by is not None:
+        return Spent(pursuit_id=pursuit.pursuit_id, dimension=pursuit.exhausted_by)
 
     latest = max(pursuit.rounds, key=lambda turn: turn.index, default=None)
     if latest is None or latest.dispatched_id is None:
@@ -288,6 +327,7 @@ __all__ = [
     "Rejected",
     "Round",
     "Settled",
+    "Spent",
     "Turn",
     "Turning",
     "Waited",

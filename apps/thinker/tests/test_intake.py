@@ -191,16 +191,27 @@ def test_a_failing_turn_does_not_end_the_loop() -> None:
     assert [answer[0] for answer in keeper.answered] == ["good"]
 
 
-def test_what_it_says_names_the_question_and_the_conclusion() -> None:
+def test_what_it_says_names_the_question_the_conclusion_and_what_was_said() -> None:
     """A daemon's log is the only account of a turn that a person sees,
-    so it carries both ids and the word that came back."""
+    so it carries both ids, the word that came back, and what the thinker
+    said, which reaches no record at all."""
     keeper = RecordingKeeper(waiting=[_question()])
     said: list[str] = []
 
     _serve(keeper, said=said)
 
     assert any(INQUIRY in line and EXECUTION in line for line in said)
-    assert any(line.endswith("stop") for line in said)
+    assert f"{INQUIRY}: stop: enough" in said
+
+
+def test_what_it_says_carries_the_grounds_and_folds_prose_onto_one_line() -> None:
+    keeper = RecordingKeeper(waiting=[_question()])
+    said: list[str] = []
+    told = Abstain(said="nothing new\n  since the last run", grounds="no-new-data")
+
+    _serve(keeper, inference=ScriptedInference(told), said=said)
+
+    assert f"{INQUIRY}: abstain (no-new-data): nothing new since the last run" in said
 
 
 def test_being_told_to_stop_ends_the_loop_and_says_so() -> None:

@@ -26,7 +26,13 @@ def decide(
     """Decide the events produced by withdrawing a pursuit.
 
     Invariants:
-      - The pursuit must be running -> PursuitCannotBeWithdrawnError
+      - The pursuit must not have stopped -> PursuitCannotBeWithdrawnError
+
+    A held pursuit may be withdrawn as well as resumed. Holding keeps a
+    pursuit answerable rather than ending it, and ending it is one of the
+    answers a person may give. Making them resume it first would hand the
+    loop a turn before they could stop it, and the next turn of a loop is
+    a dispatch.
 
     Refused rather than treated as a no-op that changed nothing. A second
     withdrawal is not a repeat of the first: it would name a second person
@@ -44,7 +50,7 @@ def decide(
     slice in this tree makes: absence is the surface's to name, and this
     function only decides about a pursuit that exists.
     """
-    if not state.is_running:
+    if state.status.is_terminal:
         raise PursuitCannotBeWithdrawnError(command.pursuit_id, state.status)
     return [
         PursuitWithdrawn(

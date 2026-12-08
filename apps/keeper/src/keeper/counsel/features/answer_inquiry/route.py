@@ -1,8 +1,8 @@
 """HTTP door for answering an inquiry.
 
 `POST /inquiries/{inquiry_id}/answer`, carrying the conclusion, how much of
-the execution the thinker had in front of it, and the proposal if it wrote
-one.
+the execution the thinker had in front of it, the proposal if it wrote one,
+and one word naming why if it has one.
 
 The body is required here where the claim's is optional, because three of
 its fields are the substance of the act. An answer with no conclusion is
@@ -20,7 +20,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
 
-from keeper.counsel.aggregates.inquiry import InquiryConclusion
+from keeper.counsel.aggregates.inquiry import INQUIRY_GROUNDS_MAX_LENGTH, InquiryConclusion
 from keeper.counsel.features.answer_inquiry.command import AnswerInquiry
 from keeper.counsel.features.answer_inquiry.handler import Handler
 from keeper.infrastructure.request import (
@@ -50,12 +50,26 @@ class AnswerInquiryRequest(BaseModel):
     `proposal_id` belongs with a Propose conclusion and with nothing else.
     The decider refuses both halves of that rule, since neither can be
     expressed as a field constraint.
+
+    `grounds` declares the bound the value object enforces, so an over-long
+    word is refused here naming the field. Its shape is the decider's to
+    check, which keeps one spelling of it and refuses a word of the wrong
+    shape the same way on both surfaces.
     """
 
     conclusion: InquiryConclusion
     observed_step_count: int = Field(ge=0)
     execution_ended: bool
     proposal_id: UUID | None = None
+    grounds: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=INQUIRY_GROUNDS_MAX_LENGTH,
+        description=(
+            "One word naming why, from the thinker's own vocabulary: lower-case "
+            "words of letters and digits joined by hyphens."
+        ),
+    )
     occurred_at: datetime | None = None
 
 
@@ -69,7 +83,8 @@ router = APIRouter(tags=["counsel"])
         status.HTTP_400_BAD_REQUEST: {
             "model": ErrorResponse,
             "description": "The observation boundary is impossible, the conclusion and the "
-            "proposal disagree, or the supplied occurred_at carried no timezone.",
+            "proposal disagree, the grounds are not lower-case words joined by hyphens, "
+            "or the supplied occurred_at carried no timezone.",
         },
         status.HTTP_403_FORBIDDEN: {
             "model": ErrorResponse,
@@ -101,6 +116,7 @@ async def post_inquiry_answer(
             observed_step_count=body.observed_step_count,
             execution_ended=body.execution_ended,
             proposal_id=body.proposal_id,
+            grounds=body.grounds,
             occurred_at=body.occurred_at,
         ),
         principal_id=principal_id,

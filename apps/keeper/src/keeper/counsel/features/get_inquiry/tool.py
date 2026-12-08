@@ -7,6 +7,7 @@ bundle the lifespan wired rather than whatever existed at registration.
 agent checking on a question it put tells whether a thinker got to it. Set,
 it is one of the four words, and `observed_step_count` beside
 `execution_step_count` says how much the thinker had seen when it said so.
+`grounds` is the one word it named for why, when it named one.
 """
 
 from collections.abc import Callable
@@ -14,7 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from mcp.server.fastmcp import Context, FastMCP
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from keeper.counsel.aggregates.inquiry import InquiryConclusion, InquiryStatus
 from keeper.counsel.features.get_inquiry.handler import Handler
@@ -37,6 +38,10 @@ class GetInquiryOutput(BaseModel):
     observed_step_count: int | None
     execution_ended: bool | None
     proposal_id: UUID | None
+    grounds: str | None = Field(
+        default=None,
+        description="One word naming why the thinker concluded what it did, if it named one.",
+    )
 
 
 def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
@@ -47,7 +52,8 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
         description=(
             "Read an inquiry by id: who asked, about which execution, what they "
             "wanted to know, and what a thinker concluded if one has, beside how "
-            "much of the execution it had read when it concluded it."
+            "much of the execution it had read when it concluded it and the one "
+            "word it named for why, if it named one."
         ),
     )
     async def get_inquiry_tool(  # pyright: ignore[reportUnusedFunction]
@@ -74,4 +80,5 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             observed_step_count=inquiry.observed_step_count,
             execution_ended=inquiry.execution_ended,
             proposal_id=inquiry.proposal_id,
+            grounds=None if inquiry.grounds is None else inquiry.grounds.value,
         )

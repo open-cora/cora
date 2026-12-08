@@ -156,6 +156,26 @@ def test_an_open_the_record_declines_is_reported_and_not_counted_as_moved(
     assert "pursuit a was refused a round about e1" in capsys.readouterr().out
 
 
+def test_a_spent_pursuit_is_reported_on_every_pass_and_never_counted_as_moved(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Said every pass for the reason a pursuit nobody opened a round for
+    is: the record lists it as running, and nothing will move it."""
+    spent = Pursuit(
+        pursuit_id="a",
+        rounds=_dispatched("a", "e1").rounds,
+        exhausted_by="WallSeconds",
+    )
+    record = _Record(running=(spent,), ended_executions=frozenset({"e1"}))
+
+    moved = [turn_every(record), turn_every(record)]
+
+    said = capsys.readouterr().out
+    assert moved == [0, 0]
+    assert record.opened == []
+    assert said.count("pursuit a has no WallSeconds left") == 2
+
+
 def test_a_turner_configuration_needs_no_beamline_and_no_scopes() -> None:
     """A conductor's file is refused without a beamline. This one is not,
     because a turner watches every pursuit the record will show it."""

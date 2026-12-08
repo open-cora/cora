@@ -17,6 +17,8 @@ much as which are here:
              the answer claims to have seen more steps than there are
          InvalidInquiryConclusionError
              the conclusion and the proposal beside it disagree
+         InvalidInquiryGroundsError
+             the grounds are not lower-case words joined by hyphens
 
     403  UnauthorizedError
              the caller is known and refused, which is a different fact
@@ -75,6 +77,7 @@ from keeper.counsel.aggregates.inquiry import (
     InquiryCannotBeClaimedError,
     InquiryNotFoundError,
     InvalidInquiryConclusionError,
+    InvalidInquiryGroundsError,
     InvalidInquiryObjectiveError,
     InvalidInquiryObservationError,
 )
@@ -139,6 +142,7 @@ def register_counsel_routes(app: FastAPI) -> None:
         InvalidInquiryObjectiveError,
         InvalidInquiryObservationError,
         InvalidInquiryConclusionError,
+        InvalidInquiryGroundsError,
     ):
         app.add_exception_handler(bad_request_cls, _handle_bad_request)
     app.add_exception_handler(ProposalNotFoundError, _handle_not_found)

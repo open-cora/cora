@@ -154,6 +154,15 @@ else, and the order within it is load bearing:
                          proposal nobody made
 ```
 
+Any of the four may name its grounds: one word from the thinking's own
+vocabulary saying which kind of conclusion it was, in lower-case letters and
+digits with single hyphens between words, and no longer than 64 characters.
+The word goes onto the inquiry with the answer, and the keeper refuses the
+whole answer for a word of any other shape, so a vocabulary lives in code
+where a test can read every word. What the thinker said never reaches the
+keeper. Serving prints it on the log line for the turn, which is the only copy
+there is.
+
 ## What it promises
 
 **That a conclusion was reached from a case that was read.** Not that the

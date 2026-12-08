@@ -7,7 +7,9 @@ lifecycle, and testing either one alone would leave it looking arbitrary.
 
 The other thing pinned here is the pair of rules on the answer that no field
 constraint can express: the observation boundary must be possible, and only
-Propose may carry a proposal.
+Propose may carry a proposal. Beside them, the grounds an answer may carry:
+a second event only when given, and a word of the wrong shape refusing the
+whole answer.
 """
 
 from datetime import UTC, datetime
@@ -16,16 +18,19 @@ from uuid import UUID, uuid4
 import pytest
 
 from keeper.counsel.aggregates.inquiry import (
+    INQUIRY_GROUNDS_MAX_LENGTH,
     Inquiry,
     InquiryAnswered,
     InquiryCannotBeAnsweredError,
     InquiryCannotBeClaimedError,
     InquiryClaimed,
     InquiryConclusion,
+    InquiryGroundsGiven,
     InquiryMade,
     InquiryNotFoundError,
     InquiryStatus,
     InvalidInquiryConclusionError,
+    InvalidInquiryGroundsError,
     InvalidInquiryObservationError,
     fold,
 )
@@ -84,6 +89,13 @@ def _answer(**overrides: object) -> AnswerInquiry:
     return AnswerInquiry(**fields)  # pyright: ignore[reportArgumentType]
 
 
+def _the_answer(events: list[InquiryAnswered | InquiryGroundsGiven]) -> InquiryAnswered:
+    """The one event an answer given without grounds produces."""
+    (event,) = events
+    assert isinstance(event, InquiryAnswered)
+    return event
+
+
 def test_decide_claim_emits_inquiry_claimed_when_the_inquiry_is_open() -> None:
     (event,) = decide_claim(_live(), ClaimInquiry(inquiry_id=_ID), now=_NOW)
 
@@ -116,7 +128,7 @@ def test_decide_claim_rejects_a_claim_on_an_answered_inquiry() -> None:
 
 
 def test_decide_answer_emits_inquiry_answered_from_a_claimed_inquiry() -> None:
-    (event,) = decide_answer(_live(claimed=True), _answer(), now=_NOW)
+    event = _the_answer(decide_answer(_live(claimed=True), _answer(), now=_NOW))
 
     assert event == InquiryAnswered(
         inquiry_id=_ID,
@@ -132,7 +144,7 @@ def test_decide_answer_accepts_an_inquiry_nobody_claimed() -> None:
     """Claiming is not a gate on answering. A thinker handed its question
     never claims, and refusing its answer would lose a conclusion in order
     to enforce an ordering the log does not have."""
-    (event,) = decide_answer(_live(), _answer(), now=_NOW)
+    event = _the_answer(decide_answer(_live(), _answer(), now=_NOW))
 
     assert event.conclusion == InquiryConclusion.STOP.value
 
@@ -171,7 +183,7 @@ def test_decide_answer_accepts_having_seen_none_of_the_steps() -> None:
     """Zero is a real reading rather than a missing one: an execution
     nothing has reported against yet is exactly what a thinker asked early
     has in front of it."""
-    (event,) = decide_answer(_live(), _answer(observed_step_count=0), now=_NOW)
+    event = _the_answer(decide_answer(_live(), _answer(observed_step_count=0), now=_NOW))
 
     assert event.observed_step_count == 0
 
@@ -200,10 +212,12 @@ def test_decide_answer_rejects_any_other_conclusion_that_names_a_proposal() -> N
 def test_decide_answer_carries_the_proposal_on_the_propose_arm() -> None:
     proposal_id = uuid4()
 
-    (event,) = decide_answer(
-        _live(),
-        _answer(conclusion=InquiryConclusion.PROPOSE, proposal_id=proposal_id),
-        now=_NOW,
+    event = _the_answer(
+        decide_answer(
+            _live(),
+            _answer(conclusion=InquiryConclusion.PROPOSE, proposal_id=proposal_id),
+            now=_NOW,
+        )
     )
 
     assert (event.conclusion, event.proposal_id) == (
@@ -222,6 +236,59 @@ def test_decide_answer_records_every_conclusion_that_writes_nothing_elsewhere(
     """The three arms this aggregate exists for. Before it they reached
     nothing at all, so a thinker that concluded any of them left the
     record saying only that it had never run."""
-    (event,) = decide_answer(_live(), _answer(conclusion=conclusion), now=_NOW)
+    event = _the_answer(decide_answer(_live(), _answer(conclusion=conclusion), now=_NOW))
 
     assert event.conclusion == conclusion.value
+
+
+def test_decide_answer_appends_the_grounds_after_the_answer_when_given() -> None:
+    """The answer is the act and comes first; the grounds are a fact it
+    brought with it, at the answer's moment."""
+    answered, grounds = decide_answer(
+        _live(), _answer(conclusion=InquiryConclusion.ABSTAIN, grounds="no-new-data"), now=_NOW
+    )
+
+    assert isinstance(answered, InquiryAnswered)
+    assert grounds == InquiryGroundsGiven(inquiry_id=_ID, grounds="no-new-data", occurred_at=_NOW)
+
+
+def test_decide_answer_writes_no_grounds_event_when_none_are_given() -> None:
+    """No event rather than an empty one, so an answer without grounds
+    reads as one given without any."""
+    events = decide_answer(_live(), _answer(), now=_NOW)
+
+    assert [type(event) for event in events] == [InquiryAnswered]
+
+
+def test_decide_answer_accepts_grounds_as_long_as_the_bound() -> None:
+    word = "a" * INQUIRY_GROUNDS_MAX_LENGTH
+
+    _answered, grounds = decide_answer(_live(), _answer(grounds=word), now=_NOW)
+
+    assert isinstance(grounds, InquiryGroundsGiven)
+    assert grounds.grounds == word
+
+
+@pytest.mark.parametrize(
+    "grounds",
+    [
+        "",
+        "No-new-data",
+        "no new data",
+        "no_new_data",
+        "no--new-data",
+        "-no-new-data",
+        "no-new-data-",
+        " no-new-data",
+        "no-new-data\n",
+        "x" * (INQUIRY_GROUNDS_MAX_LENGTH + 1),
+    ],
+    ids=repr,
+)
+def test_decide_answer_refuses_grounds_that_are_not_one_hyphenated_lower_case_word(
+    grounds: str,
+) -> None:
+    """Refused whole rather than recorded without the word, because an
+    answer stored without its grounds would read as one given without any."""
+    with pytest.raises(InvalidInquiryGroundsError):
+        decide_answer(_live(), _answer(grounds=grounds), now=_NOW)

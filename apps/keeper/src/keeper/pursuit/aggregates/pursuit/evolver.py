@@ -71,7 +71,9 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
     than from which arm ran, and `_after` is the whole of that mapping. The
     outcome is still reconstructed as the closed type first, so a value
     that is no longer one of the four fails here rather than reaching a
-    reader as a string nothing checked.
+    reader as a string nothing checked. The same arm notes which round put
+    the pursuit on hold, and resuming and withdrawing clear it, because the
+    rounds alone cannot say which one answered last.
 
     Every closed type is reconstructed rather than carried across as the
     primitives the payload holds. That is what re-validates them on read: a
@@ -144,6 +146,7 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
         ):
             closing = require_state(state, "PursuitRoundClosed")
             ended = RoundOutcome(outcome)
+            after = _after(ended)
             return replace(
                 closing,
                 rounds=tuple(
@@ -157,10 +160,15 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
                     else turn
                     for turn in closing.rounds
                 ),
-                status=_after(ended),
+                status=after,
+                holding_index=round_index if after is PursuitStatus.HELD else None,
             )
         case PursuitResumed():
-            return replace(require_state(state, "PursuitResumed"), status=PursuitStatus.RUNNING)
+            return replace(
+                require_state(state, "PursuitResumed"),
+                status=PursuitStatus.RUNNING,
+                holding_index=None,
+            )
         case PursuitCharged(dimension=dimension, amount=amount):
             charged = require_state(state, "PursuitCharged")
             spent = BudgetDimension(dimension)
@@ -177,6 +185,7 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
                 require_state(state, "PursuitWithdrawn"),
                 status=PursuitStatus.STOPPED,
                 stopped_by=actor_id,
+                holding_index=None,
             )
         case _:
             assert_never(event)

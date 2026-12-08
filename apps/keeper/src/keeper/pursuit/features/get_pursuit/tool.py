@@ -11,6 +11,12 @@ cannot see.
 The rounds come with it for the reason the route gives, and the same
 argument applies twice over to an agent: an open round is a question
 already put, and one that cannot see it would ask again.
+
+So do `spent` and `exhausted_by`, read at the moment of the call. An agent
+deciding whether to put work forward inside a pursuit that has run out
+would otherwise learn it only from a refusal. `held_for` and
+`held_because` say why a held pursuit is waiting, for the person or agent
+deciding whether to resume it.
 """
 
 from collections.abc import Callable
@@ -55,8 +61,38 @@ class GetPursuitOutput(BaseModel):
     compute_places: list[str]
     budget: dict[BudgetDimension, int]
     started_at: str
-    status: PursuitStatus
+    status: PursuitStatus = Field(
+        description=(
+            "Running while it may still authorize work, Held while it waits for a "
+            "person to resume or withdraw it, Stopped once it may not."
+        )
+    )
     stopped_by: UUID | None = None
+    spent: dict[BudgetDimension, int] = Field(
+        description=(
+            "What it has consumed so far in every dimension, bounded or not, as of this call."
+        )
+    )
+    exhausted_by: BudgetDimension | None = Field(
+        default=None,
+        description=(
+            "The first bounded dimension with nothing left, or null. A pursuit "
+            "that has run out still reads Running, and no round can open on it."
+        ),
+    )
+    held_for: RoundOutcome | None = Field(
+        default=None,
+        description=(
+            "While Held, how the round that holds it ended: Stalled when the thinker "
+            "saw nothing to run next, Referred when it asked for a person."
+        ),
+    )
+    held_because: str | None = Field(
+        default=None,
+        description=(
+            "While Held, the one word the holding round's thinker named for why, if it named one."
+        ),
+    )
     rounds: list[PursuitRoundOutput] = Field(
         default_factory=list[PursuitRoundOutput],
         description="Every round it has opened, in the order it opened them.",
@@ -71,10 +107,12 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
         description=(
             "Read one pursuit: its goal, the beamline and scopes it is "
             "authorized over, the places its runs may use and the compute "
-            "places they may process at, its budget, and whether it is still "
-            "running. Read this before proposing inside one, because these are "
-            "the limits everything inside it is checked against: a plan naming "
-            "a place it does not list is refused when its round closes."
+            "places they may process at, its budget, what it has spent and "
+            "which dimension has run out, whether it is still running, and "
+            "why it is waiting if it is held. "
+            "Read this before proposing inside one, because these are the "
+            "limits everything inside it is checked against: a plan naming a "
+            "place it does not list is refused when its round closes."
         ),
     )
     async def get_pursuit_tool(  # pyright: ignore[reportUnusedFunction]
@@ -82,7 +120,7 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
         pursuit_id: UUID,
     ) -> GetPursuitOutput:
         handler = get_handler()
-        pursuit = await handler(
+        reading = await handler(
             GetPursuit(pursuit_id=pursuit_id),
             principal_id=get_mcp_principal_id(ctx),
             # The tool runs inside the instrumented request that carried
@@ -90,6 +128,7 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             correlation_id=current_correlation_id(),
             surface_id=get_mcp_surface_id(),
         )
+        pursuit = reading.pursuit
         return GetPursuitOutput(
             pursuit_id=pursuit.id,
             actor_id=pursuit.actor_id,
@@ -102,6 +141,10 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             started_at=pursuit.started_at.isoformat(),
             status=pursuit.status,
             stopped_by=pursuit.stopped_by,
+            spent=dict(reading.spent),
+            exhausted_by=reading.exhausted_by,
+            held_for=pursuit.held_for,
+            held_because=reading.held_because,
             rounds=[
                 PursuitRoundOutput(
                     index=turn.index,

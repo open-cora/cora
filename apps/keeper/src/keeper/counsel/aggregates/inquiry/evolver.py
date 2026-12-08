@@ -21,11 +21,13 @@ from keeper.counsel.aggregates.inquiry.events import (
     InquiryAnswered,
     InquiryClaimed,
     InquiryEvent,
+    InquiryGroundsGiven,
     InquiryMade,
 )
 from keeper.counsel.aggregates.inquiry.state import (
     Inquiry,
     InquiryConclusion,
+    InquiryGrounds,
     InquiryObjective,
     InquiryStatus,
 )
@@ -36,14 +38,19 @@ def evolve(state: Inquiry | None, event: InquiryEvent) -> Inquiry:
     """Apply one event to the state before it.
 
     The genesis arm builds the inquiry and ignores the prior state, which
-    must be None. The other two require one, because neither taking a
-    question up nor answering it can happen to a question nobody asked.
+    must be None. The others require one, because neither taking a
+    question up, answering it, nor giving grounds for the answer can happen
+    to a question nobody asked.
 
-    Both closed types are reconstructed rather than carried across as the
+    Every closed type is reconstructed rather than carried across as the
     strings the payload holds. That is what re-validates them on read: an
-    objective that has outgrown its bound and a conclusion that is no longer
-    one of the four both fail here, at the fold, rather than reaching a
-    caller as a string nothing checked.
+    objective that has outgrown its bound, a conclusion that is no longer
+    one of the four and grounds no longer shaped like a label all fail
+    here, at the fold, rather than reaching a caller as a string nothing
+    checked.
+
+    The grounds arm sets the grounds and nothing else. The answer beside it
+    has already moved the status, and the two arrive in one append.
 
     The status is set by which arm ran and is never read off a payload, so
     it cannot contradict the event that produced it.
@@ -83,6 +90,11 @@ def evolve(state: Inquiry | None, event: InquiryEvent) -> Inquiry:
                 observed_step_count=observed_step_count,
                 execution_ended=execution_ended,
                 proposal_id=proposal_id,
+            )
+        case InquiryGroundsGiven(grounds=grounds):
+            return replace(
+                require_state(state, "InquiryGroundsGiven"),
+                grounds=InquiryGrounds(grounds),
             )
         case _:
             assert_never(event)

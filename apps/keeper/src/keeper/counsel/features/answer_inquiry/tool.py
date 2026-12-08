@@ -11,6 +11,10 @@ to call, so the record only ever heard about the arm that wrote a proposal.
 The observation boundary is not optional here either. A thinker that
 reports what it concluded without reporting how much it read has recorded a
 verdict nobody can weigh.
+
+The grounds are, because a conclusion is complete without them. Their shape
+is checked by the decider, so a word refused here is refused for the reason
+the HTTP route would give.
 """
 
 from collections.abc import Callable
@@ -49,8 +53,10 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             "Record what a thinker concluded about an inquiry: one of Propose, Stop, "
             "Abstain or Refer, how many of the execution's steps it had an outcome for, "
             "and whether the execution had ended when it read. Propose names the "
-            "proposal it wrote; the other three name none. Refused if the inquiry "
-            "already has an answer."
+            "proposal it wrote; the other three name none. Grounds, when given, are "
+            "one word naming why: lower-case letters and digits with single hyphens "
+            "between words, at most 64 characters. Refused if the inquiry already "
+            "has an answer."
         ),
     )
     async def answer_inquiry_tool(  # pyright: ignore[reportUnusedFunction]
@@ -60,6 +66,7 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
         observed_step_count: int,
         execution_ended: bool,
         proposal_id: UUID | None = None,
+        grounds: str | None = None,
         occurred_at: datetime | None = None,
     ) -> AnswerInquiryOutput:
         handler = get_handler()
@@ -70,6 +77,7 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
                 observed_step_count=observed_step_count,
                 execution_ended=execution_ended,
                 proposal_id=proposal_id,
+                grounds=grounds,
                 occurred_at=occurred_at,
             ),
             principal_id=get_mcp_principal_id(ctx),

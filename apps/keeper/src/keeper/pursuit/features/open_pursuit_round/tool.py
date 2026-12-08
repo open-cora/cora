@@ -42,8 +42,8 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             "Turn a pursuit once by asking what should run next, given one "
             "execution. The question is the pursuit's own goal, so there is "
             "nothing to phrase. Returns the inquiry a thinker should claim "
-            "and answer. Refused if the pursuit has stopped, has spent a "
-            "budget dimension, or has already asked about that execution."
+            "and answer. Refused if the pursuit is held or has stopped, has "
+            "spent a budget dimension, or has already asked about that execution."
         ),
     )
     async def open_pursuit_round_tool(  # pyright: ignore[reportUnusedFunction]

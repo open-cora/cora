@@ -14,7 +14,7 @@ whole concurrency story in a context that has no claim. And that every
 handler asks the authorization port first.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -152,10 +152,20 @@ class _DenyAllAuthorize:
         return Deny(reason="not granted in this test")
 
 
-def _kernel(*, authz: object | None = None) -> Kernel:
+class _MovableClock:
+    """A clock a test can move on, for the one dimension measured by it."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        return self.at
+
+
+def _kernel(*, authz: object | None = None, clock: object | None = None) -> Kernel:
     return make_inmemory_kernel(
         settings=Settings(environment="test"),
-        clock=_FixedClock(),
+        clock=clock or _FixedClock(),  # pyright: ignore[reportArgumentType]
         id_generator=_Uuid4IdGenerator(),
         authz=authz or AllowAllAuthorize(),  # pyright: ignore[reportArgumentType]
         event_store=InMemoryEventStore(),
@@ -208,10 +218,11 @@ async def test_a_started_pursuit_reads_back_running_with_its_whole_authorization
     deps = _kernel()
     pursuit_id = await _a_pursuit(deps)
 
-    pursuit = await bind_get(deps)(
+    reading = await bind_get(deps)(
         GetPursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
     )
 
+    pursuit = reading.pursuit
     assert pursuit.status is PursuitStatus.RUNNING
     assert (pursuit.beamline.value, pursuit.scopes) == ("2-bm", _SCOPES)
     assert pursuit.budget.limits[BudgetDimension.ROUNDS] == 8
@@ -653,6 +664,56 @@ async def test_charging_asks_the_authorization_port_first() -> None:
         await _charge(deps, uuid4(), BudgetDimension.TOKENS, 10)
 
 
+async def _read(deps: Kernel, pursuit_id: UUID) -> Any:
+    return await bind_get(deps)(
+        GetPursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
+    )
+
+
+async def test_a_pursuit_reads_back_what_it_has_spent_in_every_dimension() -> None:
+    """All seven, bounded or not, because whoever reads it is finding out
+    where the loop has got to rather than checking one limit."""
+    deps = _kernel()
+    pursuit_id = await _a_pursuit(deps)
+    await _a_round(deps, pursuit_id, await _an_execution(deps))
+    await _charge(deps, pursuit_id, BudgetDimension.TOKENS, 1200)
+
+    reading = await _read(deps, pursuit_id)
+
+    assert set(reading.spent) == set(BudgetDimension)
+    assert reading.spent[BudgetDimension.ROUNDS] == 1
+    assert reading.spent[BudgetDimension.TOKENS] == 1200
+    assert reading.exhausted_by is None
+
+
+async def test_the_wall_seconds_a_pursuit_reads_back_run_to_the_moment_it_is_read() -> None:
+    """Off the kernel's clock and nobody else's. The pursuit's own start
+    would always say none have passed, and the machine's clock would make
+    the route and the tool disagree by however long lay between them."""
+    clock = _MovableClock(_CLOCK_NOW)
+    deps = _kernel(clock=clock)
+    pursuit_id = await _a_pursuit(deps)
+    clock.at = _CLOCK_NOW + timedelta(seconds=90)
+
+    reading = await _read(deps, pursuit_id)
+
+    assert reading.spent[BudgetDimension.WALL_SECONDS] == 90
+
+
+async def test_a_pursuit_that_has_run_out_reads_back_running_and_names_the_dimension() -> None:
+    """Running, because running out is worked out rather than recorded, so
+    the dimension is the one thing that tells it from a loop waiting for
+    its next execution to end."""
+    deps = _kernel()
+    pursuit_id = await _a_pursuit(deps)
+    await _charge(deps, pursuit_id, BudgetDimension.TOKENS, _BUDGET.limits[BudgetDimension.TOKENS])
+
+    reading = await _read(deps, pursuit_id)
+
+    assert reading.pursuit.status is PursuitStatus.RUNNING
+    assert reading.exhausted_by is BudgetDimension.TOKENS
+
+
 async def _answered(
     deps: Kernel, inquiry_id: UUID, conclusion: InquiryConclusion, **kw: Any
 ) -> None:
@@ -663,6 +724,7 @@ async def _answered(
             observed_step_count=kw.get("observed", 2),
             execution_ended=True,
             proposal_id=kw.get("proposal_id"),
+            grounds=kw.get("grounds"),
         ),
         principal_id=uuid4(),
         correlation_id=uuid4(),
@@ -910,6 +972,113 @@ async def test_resuming_a_completed_pursuit_is_refused() -> None:
         await bind_resume(deps)(
             ResumePursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
         )
+
+
+async def test_a_held_pursuit_may_be_withdrawn_without_being_resumed_first() -> None:
+    """Resuming first would hand the loop a turn before the person could
+    stop it, and the next turn of a loop is a dispatch."""
+    deps = _kernel()
+    pursuit_id, inquiry_id = await _a_round_awaiting(deps)
+    await _answered(deps, inquiry_id, InquiryConclusion.REFER)
+    await _close(deps, pursuit_id)
+    stopper = uuid4()
+
+    await bind_withdraw(deps)(
+        WithdrawPursuit(pursuit_id=pursuit_id), principal_id=stopper, correlation_id=uuid4()
+    )
+
+    pursuit = await load_pursuit(deps.event_store, pursuit_id)
+    assert pursuit is not None
+    assert (pursuit.status, pursuit.stopped_by, pursuit.held_for) == (
+        PursuitStatus.STOPPED,
+        stopper,
+        None,
+    )
+
+
+async def test_withdrawing_a_completed_pursuit_is_refused() -> None:
+    """Refused for having stopped, however it stopped. A withdrawal would
+    put a name on an ending the thinker's answer caused."""
+    deps = _kernel()
+    pursuit_id, inquiry_id = await _a_round_awaiting(deps)
+    await _answered(deps, inquiry_id, InquiryConclusion.STOP)
+    await _close(deps, pursuit_id)
+
+    with pytest.raises(PursuitCannotBeWithdrawnError, match="Stopped"):
+        await bind_withdraw(deps)(
+            WithdrawPursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
+        )
+
+
+async def test_a_round_on_a_held_pursuit_is_refused_as_held_rather_than_stopped() -> None:
+    """The refusal a driver reads to tell whether anybody is needed. A held
+    pursuit is waiting for a person, and saying it had stopped would tell
+    them there is nothing left to do."""
+    deps = _kernel()
+    pursuit_id, inquiry_id = await _a_round_awaiting(deps)
+    await _answered(deps, inquiry_id, InquiryConclusion.ABSTAIN)
+    await _close(deps, pursuit_id)
+
+    with pytest.raises(PursuitRoundCannotBeOpenedError, match="held"):
+        await _a_round(deps, pursuit_id, await _an_execution(deps))
+
+
+async def test_a_pursuit_held_while_a_later_round_is_open_names_the_round_that_held_it() -> None:
+    """The last round in opening order is not always the one that answered
+    last, and reading it here would say a held pursuit is held for nothing."""
+    deps = _kernel()
+    pursuit_id = await _a_pursuit(deps)
+    first = await _a_round(deps, pursuit_id, await _an_execution(deps))
+    await _a_round(deps, pursuit_id, await _an_execution(deps))
+    await _answered(deps, first, InquiryConclusion.REFER)
+    await _close(deps, pursuit_id, index=0)
+
+    pursuit = await load_pursuit(deps.event_store, pursuit_id)
+    assert pursuit is not None
+    assert pursuit.held_for is RoundOutcome.REFERRED
+
+
+async def test_a_held_pursuit_reads_back_the_word_its_thinker_named() -> None:
+    deps = _kernel()
+    pursuit_id, inquiry_id = await _a_round_awaiting(deps)
+    await _answered(deps, inquiry_id, InquiryConclusion.ABSTAIN, grounds="no-new-data")
+    await _close(deps, pursuit_id)
+
+    reading = await _read(deps, pursuit_id)
+
+    assert (reading.pursuit.held_for, reading.held_because) == (
+        RoundOutcome.STALLED,
+        "no-new-data",
+    )
+
+
+async def test_a_held_pursuit_whose_thinker_named_no_word_reads_back_none() -> None:
+    """Held for a known outcome and no named ground, which is two facts
+    rather than a missing one."""
+    deps = _kernel()
+    pursuit_id, inquiry_id = await _a_round_awaiting(deps)
+    await _answered(deps, inquiry_id, InquiryConclusion.REFER)
+    await _close(deps, pursuit_id)
+
+    reading = await _read(deps, pursuit_id)
+
+    assert (reading.pursuit.held_for, reading.held_because) == (RoundOutcome.REFERRED, None)
+
+
+async def test_a_resumed_pursuit_reads_back_no_word_from_the_round_that_held_it() -> None:
+    """A running pursuit is waiting for nobody, so the word that explained
+    the wait goes with it."""
+    deps = _kernel()
+    pursuit_id, inquiry_id = await _a_round_awaiting(deps)
+    await _answered(deps, inquiry_id, InquiryConclusion.ABSTAIN, grounds="no-new-data")
+    await _close(deps, pursuit_id)
+    await bind_resume(deps)(
+        ResumePursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
+    )
+
+    reading = await _read(deps, pursuit_id)
+
+    assert (reading.pursuit.held_for, reading.held_because) == (None, None)
 
 
 async def test_a_pursuit_may_be_held_and_resumed_more_than_once() -> None:

@@ -11,7 +11,8 @@ answered, and no single field carries that.
 
 `conclusion`, `observed_step_count` and `execution_ended` are null until an
 answer lands, and after that none of them is. The three arrive together
-from one event.
+from one event. `grounds` arrives beside them only when the thinker named
+one, so it can stay null on an answered inquiry.
 
 `observed_step_count` beside `execution_step_count` is the observation
 boundary, and reading them as a pair is the point. The same conclusion
@@ -20,7 +21,7 @@ this is the only place that difference survives: by the time anybody reads
 this the execution has moved on.
 
 The state is folded from the stream on every call. An inquiry is one row to
-three, so a summary table would be machinery maintained ahead of a need.
+four, so a summary table would be machinery maintained ahead of a need.
 That changes for the question which names no inquiry, which is what the
 listing serves.
 """
@@ -29,7 +30,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from keeper.counsel.aggregates.inquiry import InquiryConclusion, InquiryStatus
 from keeper.counsel.features.get_inquiry.handler import Handler
@@ -55,6 +56,10 @@ class GetInquiryResponse(BaseModel):
     observed_step_count: int | None
     execution_ended: bool | None
     proposal_id: UUID | None
+    grounds: str | None = Field(
+        default=None,
+        description="One word naming why the thinker concluded what it did, if it named one.",
+    )
 
 
 def _get_handler(request: Request) -> Handler:
@@ -104,4 +109,5 @@ async def get_inquiry(
         observed_step_count=inquiry.observed_step_count,
         execution_ended=inquiry.execution_ended,
         proposal_id=inquiry.proposal_id,
+        grounds=None if inquiry.grounds is None else inquiry.grounds.value,
     )

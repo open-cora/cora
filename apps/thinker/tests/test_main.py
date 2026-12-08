@@ -108,6 +108,16 @@ def test_reported_carries_what_a_conclusion_said_when_the_record_cannot(
     assert answer["proposal_id"] is None
 
 
+def test_reported_carries_the_grounds_a_conclusion_named() -> None:
+    thought = Thought(
+        case=a_case(),
+        conclusion=Abstain(said="nothing", grounds="no-new-data"),
+        proposal_id=None,
+        inquiry_id="inquiry-1",
+    )
+    assert reported(thought)["grounds"] == "no-new-data"
+
+
 def test_reported_carries_every_run_in_order_only_for_a_proposal() -> None:
     proposed = Thought(
         case=a_case(),

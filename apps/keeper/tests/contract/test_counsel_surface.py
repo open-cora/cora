@@ -26,6 +26,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from keeper.api.main import create_app
+from keeper.counsel.aggregates.inquiry import INQUIRY_GROUNDS_MAX_LENGTH
 from keeper.infrastructure.settings import Settings
 
 pytestmark = pytest.mark.contract
@@ -364,6 +365,82 @@ def test_answering_puts_the_conclusion_and_the_boundary_on_the_read(client: Test
     body = read.json()
     assert (body["status"], body["conclusion"]) == ("Answered", "Stop")
     assert (body["observed_step_count"], body["execution_ended"]) == (1, False)
+
+
+def test_answering_with_grounds_puts_the_word_on_the_read(client: TestClient) -> None:
+    """Only this tier can see the field reach the command and come back out."""
+    with client:
+        execution_id, _step_id = _an_acquisition_of(client, _an_operation(client))
+        inquiry_id = _an_inquiry(client, execution_id)
+
+        answered = client.post(
+            f"/inquiries/{inquiry_id}/answer",
+            json={
+                "conclusion": "Abstain",
+                "observed_step_count": 1,
+                "execution_ended": False,
+                "grounds": "no-new-data",
+            },
+        )
+        read = client.get(f"/inquiries/{inquiry_id}")
+
+    assert answered.status_code == 204, answered.text
+    assert read.json()["grounds"] == "no-new-data"
+
+
+def test_an_answer_without_grounds_reads_back_none(client: TestClient) -> None:
+    with client:
+        execution_id, _step_id = _an_acquisition_of(client, _an_operation(client))
+        inquiry_id = _an_inquiry(client, execution_id)
+        client.post(
+            f"/inquiries/{inquiry_id}/answer",
+            json={"conclusion": "Stop", "observed_step_count": 2, "execution_ended": True},
+        )
+
+        read = client.get(f"/inquiries/{inquiry_id}")
+
+    assert read.json()["grounds"] is None
+
+
+def test_grounds_written_as_a_sentence_are_a_400_and_record_no_answer(client: TestClient) -> None:
+    """The domain's refusal, mapped. Nothing is recorded, so the thinker can
+    send the answer again with a word rather than lose it."""
+    with client:
+        execution_id, _step_id = _an_acquisition_of(client, _an_operation(client))
+        inquiry_id = _an_inquiry(client, execution_id)
+
+        refused = client.post(
+            f"/inquiries/{inquiry_id}/answer",
+            json={
+                "conclusion": "Abstain",
+                "observed_step_count": 1,
+                "execution_ended": False,
+                "grounds": "No new data arrived.",
+            },
+        )
+        read = client.get(f"/inquiries/{inquiry_id}")
+
+    assert refused.status_code == 400, refused.text
+    assert "grounds" in refused.json()["detail"]
+    assert read.json()["status"] == "Open"
+
+
+def test_grounds_longer_than_the_bound_are_refused_by_the_model(client: TestClient) -> None:
+    with client:
+        execution_id, _step_id = _an_acquisition_of(client, _an_operation(client))
+        inquiry_id = _an_inquiry(client, execution_id)
+
+        refused = client.post(
+            f"/inquiries/{inquiry_id}/answer",
+            json={
+                "conclusion": "Abstain",
+                "observed_step_count": 1,
+                "execution_ended": False,
+                "grounds": "a" * (INQUIRY_GROUNDS_MAX_LENGTH + 1),
+            },
+        )
+
+    assert refused.status_code == 422, refused.text
 
 
 def test_answering_without_claiming_first_is_accepted(client: TestClient) -> None:

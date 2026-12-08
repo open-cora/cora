@@ -4,11 +4,12 @@ Events live with the aggregate rather than with the slice that emits them,
 because they are facts about the aggregate's history. A slice decides when
 one happens; the history is not the slice's to own.
 
-Three members, and R8 runs between them the way it runs between this
+Four members, and R8 runs between them the way it runs between this
 context's other two. `InquiryMade` records an act performed here, so the
 command that produces it accepts no timestamp. `InquiryClaimed` and
 `InquiryAnswered` both record something a thinker did on its own clock
-somewhere else, so both of their commands accept one.
+somewhere else, so both of their commands accept one. `InquiryGroundsGiven`
+rides beside the answer and takes the answer's moment.
 
 All three carry `occurred_at` all the same. Every event does: what differs
 is who is allowed to say what it holds.
@@ -127,7 +128,31 @@ class InquiryAnswered:
     occurred_at: datetime
 
 
-InquiryEvent = InquiryMade | InquiryClaimed | InquiryAnswered
+@dataclass(frozen=True)
+class InquiryGroundsGiven:
+    """The thinker named, in one word, why it concluded what it did.
+
+    A companion to `InquiryAnswered` rather than a field on it, because the
+    answer is already in the log and a member is never widened once it is
+    there. It is written in the same append as the answer and only when the
+    thinker named grounds, so an answer without this event is one given
+    without any, not one whose grounds were lost.
+
+    Given rather than stated or recorded: the thinker gives grounds for a
+    conclusion the way a person does, and the event says that happened
+    rather than that this system wrote something down.
+
+    `grounds` is a primitive string and the evolver reconstructs the value
+    object, which is what re-checks its shape on the way back out.
+    `occurred_at` is the answer's, because the grounds came with it.
+    """
+
+    inquiry_id: UUID
+    grounds: str
+    occurred_at: datetime
+
+
+InquiryEvent = InquiryMade | InquiryClaimed | InquiryAnswered | InquiryGroundsGiven
 """Every event that can appear on an Inquiry stream.
 
 A new member is a new class added here and to this alias, never a field
@@ -162,6 +187,12 @@ def to_payload(event: InquiryEvent) -> dict[str, Any]:
                 "observed_step_count": event.observed_step_count,
                 "execution_ended": event.execution_ended,
                 "proposal_id": None if event.proposal_id is None else str(event.proposal_id),
+                "occurred_at": event.occurred_at.isoformat(),
+            }
+        case InquiryGroundsGiven():
+            return {
+                "inquiry_id": str(event.inquiry_id),
+                "grounds": event.grounds,
                 "occurred_at": event.occurred_at.isoformat(),
             }
         case _:
@@ -219,6 +250,16 @@ def from_stored(stored: StoredEvent) -> InquiryEvent:
                 ),
                 extra=(ValueError,),
             )
+        case "InquiryGroundsGiven":
+            return deserialize_or_raise(
+                "InquiryGroundsGiven",
+                lambda: InquiryGroundsGiven(
+                    inquiry_id=UUID(payload["inquiry_id"]),
+                    grounds=str(payload["grounds"]),
+                    occurred_at=datetime.fromisoformat(payload["occurred_at"]),
+                ),
+                extra=(ValueError,),
+            )
         case unknown:
             msg = f"Unknown Inquiry event_type: {unknown!r}"
             raise ValueError(msg)
@@ -228,6 +269,7 @@ __all__ = [
     "InquiryAnswered",
     "InquiryClaimed",
     "InquiryEvent",
+    "InquiryGroundsGiven",
     "InquiryMade",
     "from_stored",
     "to_payload",
