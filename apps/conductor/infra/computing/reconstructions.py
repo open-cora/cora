@@ -223,6 +223,19 @@ A configuration naming one would point every run at the same file or
 folder whatever the step asked for.
 """
 
+SAVE_FORMAT: Final = "save-format"
+VOLUME_FILE_FORMATS: Final = frozenset({"h5", "h5links", "h5sino"})
+VOLUME_STEM: Final = "recon"
+"""How a reconstruction written as one file is named inside its output folder.
+
+tomocupy takes its output setting as a folder for slices and as a file
+stem for the formats here, writing the stem with `.h5` added. Handed the
+output folder for one of these it would write a file named only `.h5`
+inside it, which every reader of a folder passes over as a dot file. So
+for these the stem is a name inside the folder, the one tomocupy already
+gives its slices, and the folder still holds the logs beside it.
+"""
+
 DATA_FILE_SUFFIX: Final = ".h5"
 """What the name of the one data file in an input folder ends in.
 
@@ -493,7 +506,8 @@ class GlobusComputes:
 
         The output folder is a host path and becomes a container path here,
         and the logs go in a folder inside it, so one run's files stay
-        together.
+        together. A reconstruction written as one file is named inside it
+        too, as `VOLUME_STEM` says.
 
         A source ending in a slash is a folder, and the file it holds is
         named on the compute node. The job carries the folder as the host
@@ -508,7 +522,8 @@ class GlobusComputes:
 
         args: dict[str, object] = dict(settings)
         args["file-name"] = _FOUND if folder else source
-        args["out-path-name"] = out
+        volume = str(settings.get(SAVE_FORMAT, "")).strip() in VOLUME_FILE_FORMATS
+        args["out-path-name"] = f"{out}{VOLUME_STEM}" if volume else out
         args["logs-home"] = logs
 
         job: dict[str, Any] = {
