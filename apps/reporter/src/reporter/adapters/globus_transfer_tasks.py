@@ -24,12 +24,23 @@ two repositories have to agree about which faults are fatal, and nothing
 compares them. It is the price of each project being a repository that
 stands alone, and it is written down here rather than discovered when
 they drift.
+
+## Why a reference that is not a task id is never asked about
+
+A poller hands every reference to every far side it asks, until one
+recognises it. A task id here is a UUID and the other far sides name
+their work otherwise, so anything else is refused as `UnknownWorkError`
+before a question is sent. Asking would cost a request, and the service's
+answer to a malformed id is not the not-found that says the work is
+somebody else's, so a stranger's reference would stop the search with an
+error rather than passing on.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
+from uuid import UUID
 
 from reporter.watching import Ending, UnknownWorkError
 
@@ -88,12 +99,22 @@ class GlobusTransferTasks:
 
     def _task(self, reference: str) -> Any:
         """The task document, or the news that this is not one of ours."""
+        if not _is_task_id(reference):
+            raise UnknownWorkError(reference)
         try:
             return self.get_task(reference)
         except Exception as asked:
             if getattr(asked, "http_status", None) == NOT_FOUND:
                 raise UnknownWorkError(reference) from asked
             raise
+
+
+def _is_task_id(reference: str) -> bool:
+    try:
+        UUID(reference)
+    except ValueError:
+        return False
+    return True
 
 
 __all__ = ["FAILED", "HOPELESS", "SUCCEEDED", "GlobusTransferTasks"]

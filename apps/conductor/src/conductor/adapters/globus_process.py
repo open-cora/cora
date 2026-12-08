@@ -20,13 +20,15 @@ the input is the same path a move put there and the output has a location
 in the same place, which is what lets whatever watches the work record
 the result.
 
-The input is a file, or a folder ending in a slash that holds exactly one
-data file. A plan names every path before its first step runs, and a
-scan's file is named only while the scan runs, so a plan can name the
-folder a scan lands in and not the file. Which file a folder holds is for
-the compute host to say, since this process cannot read that host's disk,
-so a folder is handed over as a folder and the deployment refuses one
-holding none or several. An output folder may not be the input folder,
+The input is a file, or a folder ending in a slash. A plan names every
+path before its first step runs, and a scan's file is named only while
+the scan runs, so a plan can name the folder a scan lands in and not the
+file. What a folder has to hold is for the program a deployment runs to
+say, and only the compute host can read it, so a folder is handed over as
+a folder. A profile running a program that reads one data file finds it
+there and refuses a folder holding none or several; one submitting a batch
+job over a whole folder of scans hands the folder over as it is. An
+output folder may not be the input folder,
 sit inside it or hold it: what a move landed stays what was moved, and a
 second run never finds the first one's output among its input. That much
 is decided from the paths alone, before anything is submitted.
@@ -107,7 +109,8 @@ run ended.
 
 A run the far side reports as failed raises, and when the deployment could
 say what sort of failure it was, a compute place that is down or cannot
-start the run, or an input that is not there or not one data file, the
+start the run, or an input that is not there or not in the shape its
+program reads, the
 error is the one `conductor.seams.FAILURE_KINDS` names for that kind. A
 run that started and failed on its own carries no kind and raises as a
 refusal, because nothing about the next attempt is clearer for knowing it.
@@ -151,7 +154,7 @@ OVERRIDE: Final = "override"
 contract stays these five however many settings a configuration holds.
 The output names a folder and ends in a slash, because a run writes more
 than one file and a log beside them. The input names a file, or a folder
-ending in a slash that holds the one data file a run reads.
+ending in a slash, and what the folder has to hold is the profile's to say.
 """
 
 _NAME: Final = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -254,10 +257,11 @@ class Computing(Protocol):
 
         Both paths are on the compute host. The output is a folder, because
         a run writes more than one file and a log beside them. A source
-        ending in a slash is a folder too, holding the one data file to
-        process: only the compute host can see what is in it, so finding
-        that file is the deployment's work, and so is refusing a folder
-        holding none or several before anything runs.
+        ending in a slash is a folder too. Only the compute host can see
+        what is in it, so whether it holds what the program reads is the
+        deployment's to decide: a profile running a program over one data
+        file refuses a folder holding none or several, and one running a
+        batch job over a folder of scans hands the folder over whole.
         """
         ...
 

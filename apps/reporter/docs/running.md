@@ -107,11 +107,19 @@ uv run python -m reporter --config reporter.toml --watch tomoscan --beamline 19-
 ```
 
 **`--watch`** names a service to ask, and repeats: `globus-transfer`,
-`globus-compute` or `tomoscan`. Each is asked only about the references it
-recognises. A host can rarely reach all three, because asking a scan server
-needs Channel Access to a beamline subnet and asking Globus needs egress to
-the internet, so a deployment that hands off both kinds of work runs a
-poller for each.
+`globus-compute`, `tomoscan` or `iri`. Each is asked only about the
+references it recognises: a Globus task by its id, a scan or a batch job
+by the word its reference begins with. A host can rarely reach them all,
+because asking a scan server needs Channel Access to a beamline subnet and
+asking Globus or a facility's IRI API needs egress to the internet, so a
+deployment that hands off both kinds of work runs a poller for each.
+
+`iri` follows a batch job submitted through a facility's IRI API. It reads
+the API's base from `CORA_IRI_API`, version 2 included, and its token from
+the facility's token store under the name `iri`. A job the facility calls
+completed whose program exited non-zero is reported as failed. One that
+stopped with work left, by exit 75 from its done marker or -29 from its
+walltime, is failed with a reason beginning `unfinished`.
 
 **`--beamline`** narrows a poller to one beamline's executions, and without
 it a poller accounts for every one its token can read. **`--pause`** is the

@@ -35,7 +35,7 @@ ALWAYS = ("--extra service", "--extra epics", "--extra sim")
 """What every conductor needs, profiles or not."""
 
 FOR_PROFILES = ("--extra transfer", "--extra compute")
-"""What the two shipped profiles import, named in pyproject as extras."""
+"""What the shipped profiles import, named in pyproject as extras."""
 
 
 def test_the_installer_still_builds_a_virtualenv_this_rule_can_read() -> None:

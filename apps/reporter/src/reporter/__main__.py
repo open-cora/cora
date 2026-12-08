@@ -4,6 +4,7 @@
     python -m reporter --config reporter.toml --records 2bmb:TomoScan:
     python -m reporter --config reporter.toml --replay documents.json
     python -m reporter --config reporter.toml --watch globus-transfer --watch globus-compute
+    python -m reporter --config reporter.toml --watch iri
 
 One program and two kinds of process. The first three run the feed: an
 engine's deliveries, as they happen, from a subscription, a scan server's
@@ -69,6 +70,7 @@ reported on no further.
 """
 
 import argparse
+import os
 import signal
 import sys
 from collections import Counter
@@ -93,6 +95,7 @@ from reporter.adapters.http_keeper import (
     HttpTracking,
 )
 from reporter.adapters.http_store import HttpLocating, HttpStoreClient
+from reporter.adapters.iri_jobs import IriJobs
 from reporter.adapters.tomoscan_scans import TomoscanScans, over_channel_access
 from reporter.adapters.zmq_subscription import DecodeError, from_subscription
 from reporter.config import ConfigError, ReporterConfig, load
@@ -128,8 +131,11 @@ Longer than the feed's, because nothing queues behind it: a pass that waits
 on a slow service delays the next pass and drops nothing.
 """
 
-FAR_SIDES = ("globus-transfer", "globus-compute", "tomoscan")
+FAR_SIDES = ("globus-transfer", "globus-compute", "tomoscan", "iri")
 """Every service the polling profile knows how to ask, by the name a deployment uses."""
+
+IRI_API_VARIABLE = "CORA_IRI_API"
+"""Where a poller asking `iri` finds the base of the facility's IRI API, version 2 included."""
 
 
 class Tally:
@@ -367,14 +373,14 @@ def log_that_will_not_open(tracking: HttpTracking) -> str | None:
 def far_side(named: str) -> Watching:
     """Build one of the services the polling profile can ask, and only that one.
 
-    Chosen rather than assumed, because the three cannot be reached from
-    one machine. The two Globus ones need egress to the internet and a token
-    store; the scan one needs Channel Access to a beamline subnet. Measured
-    at this facility: no host has both.
+    Chosen rather than assumed, because they cannot all be reached from
+    one machine. The two Globus ones and the IRI one need egress to the
+    internet and a token store; the scan one needs Channel Access to a
+    beamline subnet. Measured at this facility: no host has both.
 
     So a deployment runs a polling process per kind of reach it has, each
     told what to ask, and each leaves alone what it does not recognise.
-    Building all three regardless would mean a process on a beamline host
+    Building every one regardless would mean a process on a beamline host
     failing at startup on a credential it has no use for.
     """
     match named:
@@ -384,6 +390,8 @@ def far_side(named: str) -> Watching:
             return GlobusComputeTasks(*_compute_tasks())
         case "tomoscan":
             return TomoscanScans(read=_scan_records())
+        case "iri":
+            return IriJobs(get_job=_iri_jobs())
         case _:
             raise ConfigError(f"no far side is called {named!r}")
 
@@ -446,6 +454,42 @@ def _compute_tasks() -> tuple[Callable[[str], Any], Callable[[str], Any]]:
         cast("Callable[[str], Any]", built.get_task),
         cast("Callable[[str], Any]", built.get_result),
     )
+
+
+def _iri_jobs() -> Callable[[str, str], Any]:
+    """The one question the IRI far side asks, bound to the facility's API.
+
+    The API's base comes from the environment, because a host name at the
+    facility is not something this repository publishes, and the unit's
+    environment file is where a deployment keeps one. The token is asked
+    for on every question rather than once, so the token store refreshes
+    it for as long as this runs.
+    """
+    try:
+        from alcf_tokens.auth import ServiceName, get_access_token
+    except ImportError as missing:
+        raise ConfigError(
+            f"--watch iri needs the token store. Re-sync with --extra watch. ({missing})"
+        ) from missing
+    api = os.environ.get(IRI_API_VARIABLE, "").strip().rstrip("/")
+    if not api:
+        raise ConfigError(
+            f"--watch iri asks a facility's IRI API and {IRI_API_VARIABLE} does not say where "
+            "it is. The installer puts it in the unit from the IRI environment file."
+        )
+    client = httpx.Client(timeout=POLLING_REQUEST_TIMEOUT_SECONDS)
+
+    def get_job(resource: str, job: str) -> Any:
+        token = get_access_token(ServiceName("iri"))
+        response = client.get(
+            f"{api}/compute/status/{resource}/{job}",
+            params={"historical": "true"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        response.raise_for_status()
+        return response.json()
+
+    return get_job
 
 
 def _parse(argv: Sequence[str] | None) -> argparse.Namespace:

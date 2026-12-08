@@ -84,13 +84,16 @@ that names one.
 
 **What a process step reads** is a file or a folder in the place it names.
 A folder is how a plan names a scan's data before the scan has named its
-file, so it ends in a slash and has to hold exactly one data file: a name
-ending in `.h5` directly inside it, with subfolders, dot files and every
-other name passed over. Only the compute host can see inside the folder,
-so it is counted there before anything runs, and a step whose folder holds
-none or several ends broken, its record naming what was found. The output
-folder goes beside the input folder: one that is the input folder, holds it
-or sits inside it is turned down before anything is submitted.
+file, so it ends in a slash. What the folder has to hold is the compute
+profile's to say, because only the compute host can see inside it. The
+tomocupy profile reads one data file, so its folder has to hold exactly
+one: a name ending in `.h5` directly inside it, with subfolders, dot files
+and every other name passed over. It is counted there before anything
+runs, and a step whose folder holds none or several ends broken, its
+record naming what was found. The batch job profile hands the whole folder
+to a program that reads every scan in it. Either way the output folder goes
+beside the input folder: one that is the input folder, holds it or sits
+inside it is turned down before anything is submitted.
 
 **What a scan step may claim** is bounded by the station its server
 belongs to. Before a step takes its claim, every name it claims is compared

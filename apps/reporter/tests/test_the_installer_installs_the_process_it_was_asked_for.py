@@ -287,6 +287,31 @@ def test_a_scan_poller_probes_its_scan_server_under_the_epics_environment(host: 
     assert probe in (host.state / "python.log").read_text(encoding="utf-8")
 
 
+IRI = {"BEAMLINE": "19-bm", "INSTANCE": "batch", "WATCH": "iri"}
+
+
+def test_an_iri_poller_reads_the_apis_base_from_its_environment_file(host: Host) -> None:
+    iri = host.etc / "iri.env"
+    iri.write_text("CORA_IRI_API=https://iri.example.org/api/v2\n", encoding="utf-8")
+
+    done = host.run(**IRI)
+
+    _installed_cleanly(done)
+    assert _parse(host.arguments("cora-reporter-batch.service")).watch == ["iri"]
+    assert host.installed("cora-reporter-batch.service")["EnvironmentFile"] == str(iri)
+    assert "the stored iri token reads" in done.stdout
+
+
+def test_an_iri_poller_with_no_api_to_ask_is_refused_before_anything_is_written(
+    host: Host,
+) -> None:
+    done = host.run(**IRI)
+
+    assert done.returncode != 0
+    assert "CORA_IRI_API" in done.stderr
+    assert list(host.units.iterdir()) == []
+
+
 def test_an_install_naming_a_feed_and_a_poller_is_refused_before_anything_is_written(
     host: Host,
 ) -> None:
