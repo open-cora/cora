@@ -7,6 +7,7 @@ file were captured from the real gateway rather than imagined:
 
 - a username the gateway knows and has not authorized
 - a request built with `system` beside `messages`, which it refuses
+- a plan given bare, as runs with no conclusion and no reason
 
 Either one believed becomes a conclusion written onto an inquiry that
 nothing concluded. That is the single failure `thinker.think` is explicit
@@ -34,7 +35,7 @@ THINKING = Path(__file__).resolve().parents[1] / "infra" / "thinking"
 if str(THINKING) not in sys.path:
     sys.path.insert(0, str(THINKING))
 
-from argo import UNPINNED, Argo, NotAnAnswerError  # noqa: E402
+from argo import INSTRUCTION, UNPINNED, Argo, NotAnAnswerError  # noqa: E402
 
 OPERATION = "01a0f82d-21ef-7050-b28f-5251a1e83f5b"
 
@@ -66,6 +67,26 @@ MISBUILT = {
     )
 }
 """The real body a wrongly built request produces, captured from the gateway."""
+
+
+BARE_RUNS = {
+    "response": json.dumps(
+        {
+            "runs": [
+                {
+                    "operation_id": OPERATION,
+                    "parameters": {"NumAngles": 16, "ExposureTime": 0.05},
+                }
+            ]
+        }
+    )
+}
+"""A plan with no conclusion around it, the shape the gateway's model gave.
+
+It copied the plan example while that example carried runs alone, about
+four times in ten failure questions. Its runs are well formed, which is
+why it is a near miss worth naming: only the missing word refuses it.
+"""
 
 
 @dataclass
@@ -161,6 +182,22 @@ def test_a_word_outside_the_four_is_not_a_conclusion() -> None:
 
     with pytest.raises(NotAnAnswerError):
         thinking.conclude(_case())
+
+
+def test_a_plan_with_no_conclusion_around_it_is_not_a_conclusion() -> None:
+    thinking, _ = _answering(BARE_RUNS)
+
+    with pytest.raises(NotAnAnswerError):
+        thinking.conclude(_case())
+
+
+def test_the_plan_example_in_the_instruction_carries_a_conclusion_and_a_reason() -> None:
+    """A bare example is copied bare, and a bare plan is refused as no answer."""
+    plan = INSTRUCTION.index('"runs": [')
+    example = INSTRUCTION[INSTRUCTION.rindex("{", 0, plan) : plan]
+
+    assert '"conclusion"' in example
+    assert '"reason"' in example
 
 
 def test_a_proposal_naming_no_parameters_is_refused_rather_than_sent_empty() -> None:
