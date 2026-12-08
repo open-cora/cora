@@ -234,6 +234,22 @@ def test_a_broken_step_keeps_the_class_that_was_raised() -> None:
     assert state.steps[1].cause == "TimeoutError"
 
 
+def test_a_break_stored_with_its_message_reads_back_as_it_was_written() -> None:
+    """The report refuses this shape, and the log holds it from before it did.
+
+    Nothing edits an event, so a fold that checked the cause would make
+    the execution holding one unreadable rather than make the cause go away.
+    """
+    written = "TimeoutError: no reply from 19bm:m1 after 30 s"
+    stored = _stored(
+        ExecutionStepBroken(execution_id=UUID(int=1), index=1, cause=written, occurred_at=_WHEN)
+    )
+
+    state = _walk(from_stored(stored))
+
+    assert (state.steps[1].outcome, state.steps[1].cause) == (StepOutcome.BROKEN, written)
+
+
 def test_a_skipped_step_carries_nothing_beyond_the_outcome() -> None:
     state = _walk(ExecutionStepSkipped(execution_id=UUID(int=1), index=2, occurred_at=_WHEN))
     step = state.steps[2]

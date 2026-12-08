@@ -6,9 +6,17 @@ import pytest
 
 from conductor.claims import Claim, Ledger
 from conductor.conduct import conduct
-from conductor.outcomes import Broke, Declined, Done, HandedOff, Refused, Skipped
+from conductor.outcomes import (
+    EXECUTION_STEP_CAUSE_MAX_LENGTH,
+    Broke,
+    Declined,
+    Done,
+    HandedOff,
+    Refused,
+    Skipped,
+)
 from conductor.procedure import Procedure, Step
-from conductor.seams import Citation
+from conductor.seams import Citation, ReferenceNotCarriedError
 from tests._fakes import (
     CollectingRecording,
     RecordingControl,
@@ -168,8 +176,46 @@ def test_walk_stops_where_a_seam_raises_and_keeps_the_cause() -> None:
     walk = conduct(_procedure(), running=repertoire_of(control, RecordingRunning()))
     broke = walk.outcomes[0]
     assert isinstance(broke, Broke)
-    assert "TimeoutError" in broke.cause
+    assert (broke.cause, broke.message) == ("TimeoutError", "2bmb:m1 did not get there")
     assert walk.tally() == {"Broke": 1, "Skipped": 2}
+
+
+@pytest.mark.parametrize(
+    ("raised", "named"),
+    [
+        (type("\u00dcberFault", (RuntimeError,), {})("the engine refused"), "RuntimeError"),
+        (type("F" * (EXECUTION_STEP_CAUSE_MAX_LENGTH + 1), (TimeoutError,), {})(), "TimeoutError"),
+        (type("Fault Line", (OSError,), {})(), "OSError"),
+    ],
+    ids=["named outside ascii", "named past the bound", "named with a space"],
+)
+def test_a_break_whose_class_keeper_would_refuse_names_its_nearest_base(
+    raised: BaseException, named: str
+) -> None:
+    """A cause the keeper refuses stops the walk at the report and strands the execution."""
+    broke = Broke.of("set 2bmb:m1 to 1.0", raised)
+
+    assert (broke.cause, broke.message) == (named, str(raised))
+
+
+@pytest.mark.parametrize(
+    ("raised", "named"),
+    [
+        (
+            ReferenceNotCarriedError(routine="tomo_scan", asked=None, got=None),
+            "ReferenceNotCarriedError",
+        ),
+        (
+            type("F" * EXECUTION_STEP_CAUSE_MAX_LENGTH, (TimeoutError,), {})(),
+            "F" * EXECUTION_STEP_CAUSE_MAX_LENGTH,
+        ),
+    ],
+    ids=["a class of this package", "named at the bound"],
+)
+def test_a_break_whose_class_keeper_takes_names_the_class_itself(
+    raised: BaseException, named: str
+) -> None:
+    assert Broke.of("run tomo_scan", raised).cause == named
 
 
 def test_walk_releases_the_claim_of_a_step_that_broke() -> None:
@@ -236,7 +282,7 @@ def test_walk_stops_where_the_engine_did_not_carry_keepers_ids() -> None:
     )
     broke = walk.outcomes[1]
     assert isinstance(broke, Broke)
-    assert "ReferenceNotCarriedError" in broke.cause
+    assert broke.cause == "ReferenceNotCarriedError"
     assert walk.tally() == {"Done": 1, "Broke": 1, "Skipped": 1}
 
 

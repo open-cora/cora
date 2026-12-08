@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from keeper.execution.aggregates.execution import (
+    EXECUTION_STEP_CAUSE_MAX_LENGTH,
     DispatchedStep,
     Execution,
     ExecutionAlreadyEndedError,
@@ -672,6 +673,56 @@ def test_a_detail_from_another_outcome_is_refused(command: ReportExecutionStep, 
 def test_a_break_that_does_not_name_what_was_raised_is_refused() -> None:
     with pytest.raises(InvalidStepReportError, match="raised"):
         decide_step(_live(), _report(outcome=StepOutcome.BROKEN), now=_NOW)
+
+
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "TimeoutError: no reply from 2bmb:m1",
+        "builtins.TimeoutError",
+        "Timeout Error",
+        "9Lives",
+        "TimeoutError\n",
+        " TimeoutError",
+        "\u00dcberError",
+        "",
+        "E" * (EXECUTION_STEP_CAUSE_MAX_LENGTH + 1),
+    ],
+    ids=[
+        "followed by its message",
+        "qualified by its module",
+        "holding a space",
+        "starting with a digit",
+        "ending in a newline",
+        "starting with a space",
+        "outside ascii",
+        "empty",
+        "one past the bound",
+    ],
+)
+def test_a_break_whose_cause_is_more_than_a_class_name_is_refused(cause: str) -> None:
+    with pytest.raises(InvalidStepReportError, match="class name"):
+        decide_step(_live(), _report(outcome=StepOutcome.BROKEN, cause=cause), now=_NOW)
+
+
+@pytest.mark.parametrize(
+    "cause",
+    ["TimeoutError", "_Fault2", "E" * EXECUTION_STEP_CAUSE_MAX_LENGTH],
+    ids=["a class name", "an underscore and a digit", "at the bound"],
+)
+def test_a_break_whose_cause_is_a_class_name_records_it_whole(cause: str) -> None:
+    assert decide_step(_live(), _report(outcome=StepOutcome.BROKEN, cause=cause), now=_NOW) == [
+        ExecutionStepBroken(execution_id=_ID, index=0, cause=cause, occurred_at=_NOW)
+    ]
+
+
+def test_a_refused_cause_is_not_quoted_back_in_the_refusal() -> None:
+    """The refusal travels to whatever logs it, and the text is what is being kept out."""
+    cause = "OSError: [Errno 2] No such file: /home/someone/scan_0001.h5"
+    with pytest.raises(InvalidStepReportError) as refused:
+        decide_step(_live(), _report(outcome=StepOutcome.BROKEN, cause=cause), now=_NOW)
+
+    assert "/home/someone" not in str(refused.value)
 
 
 def test_a_handed_off_step_that_names_no_reference_is_refused() -> None:

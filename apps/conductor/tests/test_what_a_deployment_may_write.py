@@ -112,4 +112,4 @@ def test_a_walk_naming_the_refusal_says_which_record_was_not_written() -> None:
 
     broke = walk.outcomes[0]
     assert isinstance(broke, Broke)
-    assert REAL_MOTOR in broke.cause
+    assert REAL_MOTOR in broke.message

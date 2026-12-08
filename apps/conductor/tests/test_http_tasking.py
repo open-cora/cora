@@ -24,9 +24,11 @@ from conductor.adapters.http_tasking import (
     UnwalkableAssignmentError,
 )
 from conductor.claims import Claim, Scope
+from conductor.conduct import conduct
 from conductor.outcomes import Broke, Declined, Done, HandedOff, Outcome, Refused, Skipped
-from conductor.procedure import Step
+from conductor.procedure import Procedure, Step
 from conductor.seams import APPLIED_SETUP, Citation, Ran, Tasking
+from tests._fakes import RecordingControl, RecordingRunning, repertoire_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -713,8 +715,8 @@ def test_a_claim_refused_for_any_other_reason_is_raised() -> None:
             {"index": 2, "outcome": "Refused"},
         ),
         (
-            Broke(step="set", cause="TimeoutError: 2bmb:m1 did not get there"),
-            {"index": 2, "outcome": "Broken", "cause": "TimeoutError: 2bmb:m1 did not get there"},
+            Broke(step="set", cause="TimeoutError", message="2bmb:m1 did not get there"),
+            {"index": 2, "outcome": "Broken", "cause": "TimeoutError"},
         ),
         (Skipped(step="run"), {"index": 2, "outcome": "Skipped"}),
         (
@@ -747,6 +749,34 @@ def test_a_step_report_carries_the_detail_its_outcome_allows(
     keeper.report(EXECUTION_ID, 2, outcome)
 
     assert http.sent[0].json == expected
+
+
+def test_a_walk_whose_seam_raised_tells_keeper_the_class_and_never_the_message() -> None:
+    """The keeper holds a class name and refuses more, so the message stays here.
+
+    Walked through `conduct` and a claimed reporter rather than handed a
+    finished `Broke`, because the class name is decided where the exception
+    is caught, and a check that built the outcome itself would pass against
+    a walk still sending the whole message.
+    """
+    http, keeper = _keeper(
+        **{
+            f"/executions/{EXECUTION_ID}/claim": Reply(204),
+            f"/executions/{EXECUTION_ID}/steps": Reply(204),
+            f"/executions/{EXECUTION_ID}/end": Reply(204),
+        }
+    )
+    reporting = keeper.claim(EXECUTION_ID)
+    assert reporting is not None
+
+    conduct(
+        Procedure(name="one_set", steps=(Step.setting(record="2bmb:m1", value=1.0),)),
+        running=repertoire_of(RecordingControl(breaks_on="2bmb:m1"), RecordingRunning()),
+        reporting=reporting,
+    )
+
+    reports = [sent.json for sent in http.sent if sent.path.endswith("/steps")]
+    assert reports == [{"index": 0, "outcome": "Broken", "cause": "TimeoutError"}]
 
 
 def test_a_refusal_reaches_keeper_as_a_refusal_and_not_as_its_reason() -> None:

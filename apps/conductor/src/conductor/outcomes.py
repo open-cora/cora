@@ -20,12 +20,29 @@ overclaim `apps/keeper` refused when it picked `reported` over `witnessed`.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from conductor.claims import Scope
     from conductor.seams import Ran
+
+EXECUTION_STEP_CAUSE_PATTERN = "^[A-Za-z_][A-Za-z0-9_]*$"
+"""The keeper's shape for a broken step's cause: a bare identifier.
+
+The keeper refuses a report whose cause is anything else, so a cause of
+this shape is the only kind a walk can be sure of landing. Copied rather
+than imported, because this package ships as a repository of its own and
+the keeper will not be beside it. The copy is compared against the
+keeper's own by a check in the tree that holds both projects, which is
+the only place able to see the two at once.
+"""
+
+EXECUTION_STEP_CAUSE_MAX_LENGTH = 200
+"""The keeper's bound on how long that cause may be, copied for the same reason."""
+
+_CLASS_NAME = re.compile(EXECUTION_STEP_CAUSE_PATTERN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,10 +95,41 @@ class Declined:
 
 @dataclass(frozen=True, slots=True)
 class Broke:
-    """The seam raised. The exception is kept as text, not re-raised."""
+    """The seam raised. The exception is kept as two strings, not re-raised.
+
+    `cause` is its class name and is everything the keeper is told. The
+    record holds a class name and refuses more, because a message is free
+    text of unknown origin heading for a row nobody can edit, and the field
+    most likely to hold a path with a person's name in it. The class still
+    separates a motor that would not move from a typo in an adapter.
+
+    `message` is what the exception said, and it goes to this process's
+    log and nowhere else.
+    """
 
     step: str
     cause: str
+    message: str
+
+    @classmethod
+    def of(cls, step: str, raised: BaseException) -> Broke:
+        """The break of this step by what its seam raised.
+
+        The cause is the class's own name wherever the keeper takes it, which
+        is nearly always. A class can be named outside the keeper's shape, in
+        another script or at a length past its bound, and a report carrying
+        that name would be refused: the walk would stop at the report, and
+        the execution would stay claimed with the step unreported. So the
+        class's bases are tried in order instead, and `object`, which ends
+        every class's ancestry, always fits.
+        """
+        cause = next(
+            klass.__name__
+            for klass in type(raised).__mro__
+            if len(klass.__name__) <= EXECUTION_STEP_CAUSE_MAX_LENGTH
+            and _CLASS_NAME.fullmatch(klass.__name__)
+        )
+        return cls(step=step, cause=cause, message=str(raised))
 
 
 @dataclass(frozen=True, slots=True)

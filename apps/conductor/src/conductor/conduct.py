@@ -324,7 +324,7 @@ def _attempt(
     except WorkHandedOffError as running_still:
         return HandedOff(step=described, reference=running_still.reference)
     except Exception as exc:
-        return Broke(step=described, cause=f"{type(exc).__name__}: {exc}")
+        return Broke.of(described, exc)
 
 
 def _claimed_off_station(step: Step, running: Running) -> tuple[str, ...]:

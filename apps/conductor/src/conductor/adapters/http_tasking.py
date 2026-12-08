@@ -652,7 +652,9 @@ def _step_report(index: int, outcome: Outcome) -> dict[str, Any]:
     Each outcome carries exactly the detail its own allows, which the
     domain checks on arrival: a cause on anything but a break is refused
     over both of the keeper's surfaces rather than by a schema on one of
-    them.
+    them, and so is a cause that is more than a class name. A break sends
+    its class name and never its message, which the intake has already
+    written to the log by the time this is called.
 
     A done step sends no engine reference. The keeper still accepts one
     there, because its log holds events that carry it and a command

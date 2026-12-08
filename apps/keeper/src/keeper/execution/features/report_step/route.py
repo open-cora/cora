@@ -35,7 +35,9 @@ class ReportExecutionStepRequest(BaseModel):
     The three detail fields are all optional here and checked against
     the outcome in the domain, so a caller sending a cause alongside a
     done step is refused with the same message over both surfaces
-    rather than by a schema on one of them.
+    rather than by a schema on one of them. A cause that is more than
+    the class name of what was raised is refused there too, for the
+    same reason.
     """
 
     index: int = Field(ge=0)
@@ -55,6 +57,7 @@ router = APIRouter(tags=["execution"])
         status.HTTP_400_BAD_REQUEST: {
             "model": ErrorResponse,
             "description": "The details did not belong to the outcome reported, "
+            "a cause was more than the class name of what was raised, "
             "or the timestamp carried no timezone.",
         },
         status.HTTP_403_FORBIDDEN: {

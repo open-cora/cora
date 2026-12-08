@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from conductor.claims import Claim, Ledger
 from conductor.intake import serve
-from conductor.outcomes import Done, HandedOff, Refused, Skipped
+from conductor.outcomes import Broke, Done, HandedOff, Refused, Skipped
 from conductor.procedure import Procedure, Step
 from conductor.seams import Assignment
 from tests._fakes import (
@@ -238,6 +238,44 @@ def test_a_report_that_cannot_be_delivered_does_not_end_the_loop() -> None:
 
     assert keeper.finished == []
     assert keeper.claimed == [EXECUTION, "a-later-execution"]
+
+
+def test_a_broken_steps_message_is_said_in_the_log_and_only_its_class_reported() -> None:
+    """The keeper takes the class name alone, so the log is where the message goes."""
+    keeper = CollectingTasking(waiting=[_assignment()])
+    said: list[str] = []
+
+    _serve(keeper, said=said, engine=RecordingRunning(breaks_on="tomo_scan"))
+
+    _, index, broke = keeper.reported[1]
+    assert isinstance(broke, Broke)
+    assert (index, broke.cause) == (1, "RuntimeError")
+    assert f"{EXECUTION}: step 1 broke: RuntimeError: the engine refused tomo_scan" in said
+
+
+def test_a_broken_steps_message_is_said_even_when_its_report_cannot_be_delivered() -> None:
+    """Said before the report, so a report that fails does not take the only copy with it."""
+    keeper = CollectingTasking(
+        waiting=[
+            Assignment(
+                execution_id=EXECUTION,
+                procedure=Procedure(
+                    name="one_scan",
+                    steps=(Step(routine="tomo_scan", claim=Claim.over("2bmb:cam1:")),),
+                ),
+                step_ids=("step-one",),
+                start=0,
+                stopped=False,
+            )
+        ],
+        refuses_report=ConnectionError("the socket went away"),
+    )
+    said: list[str] = []
+
+    _serve(keeper, said=said, engine=RecordingRunning(breaks_on="tomo_scan"))
+
+    assert keeper.reported == []
+    assert any("RuntimeError: the engine refused tomo_scan" in line for line in said)
 
 
 def test_the_ledger_it_is_given_is_the_one_the_walk_holds_claims_in() -> None:

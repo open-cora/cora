@@ -43,10 +43,15 @@ also be this package settling a disagreement between two observers it
 cannot check, which is the keeper's own reason for holding them apart.
 
 The third fact is the cause, an exception's class name and never its
-message, because a class name is all the record will hold: free failure
-text is refused over there on purpose. So a case says what kind of thing
-went wrong and never why, and anything needing the why needs a seam onto
-something other than the record.
+message, because a class name is all the record takes: a report carrying
+free failure text is refused over there on purpose. So a case says what
+kind of thing went wrong and not why, and anything needing the why needs a
+seam onto something other than the record.
+
+The record did not always refuse it, and nothing there is rewritten, so a
+step that broke before then can carry the class name followed by its
+message. A cause is therefore a word to pass on and not a name to look up,
+which is how it is carried here.
 
 ## Why a step may carry the settings it was pinned to
 
