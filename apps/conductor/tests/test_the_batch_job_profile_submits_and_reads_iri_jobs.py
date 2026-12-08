@@ -240,6 +240,47 @@ def test_a_submission_never_answered_says_a_job_may_have_been_taken(profile: Any
         _submitted(profile, client)
 
 
+NO_KEY_STORE = _Answer(
+    501, {"detail": "Idempotency-Key provided but no idempotency store is configured"}
+)
+
+
+def _keys(client: _Client) -> list[str | None]:
+    return [
+        given["headers"].get("Idempotency-Key")
+        for method, _, given in client.sent
+        if method == "POST"
+    ]
+
+
+def test_a_facility_keeping_no_keys_is_sent_the_job_again_without_one(profile: Any) -> None:
+    client = _Client(posts=[NO_KEY_STORE, _Answer(200, {"id": JOB})], gets=[UP])
+
+    assert _submitted(profile, client) == f"iri|{RESOURCE}|{JOB}"
+    first, second = _keys(client)
+    assert first is not None
+    assert second is None
+
+
+@pytest.mark.parametrize("answer", [_profiles.HTTPError("timed out"), _Answer(504)])
+def test_a_keyless_submission_left_unanswered_is_not_asked_again_and_names_the_job(
+    profile: Any, answer: Any
+) -> None:
+    client = _Client(posts=[NO_KEY_STORE, answer], gets=[UP])
+
+    with pytest.raises(ComputeError, match="named 'cora-e1-s1'"):
+        _submitted(profile, client)
+    assert _keys(client)[1:] == [None]
+
+
+def test_a_keyless_submission_the_facility_refuses_fails_as_refused(profile: Any) -> None:
+    client = _Client(posts=[NO_KEY_STORE, _Answer(422, {"detail": "bad spec"})], gets=[UP])
+
+    with pytest.raises(ComputeError, match="refused the job: HTTP 422"):
+        _submitted(profile, client)
+    assert len(_keys(client)) == 2
+
+
 @pytest.mark.parametrize(
     ("status", "state", "kind"),
     [
