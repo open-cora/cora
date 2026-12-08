@@ -62,21 +62,26 @@
 # The settings are the setup smoke-19bm in collection.toml, a smoke-test
 # size chosen here rather than a measurement or this beamline's own setting.
 #
-# ## What the hardware row claims, and the two axes it cannot
+# ## What the hardware row claims
 #
-# One record, and the shortness is the point.
+# Every axis the scan server moves, which is three. It turns the sample on
+# the rotation stage, and for a flat field it moves the sample out of the
+# beam and back on the two axes it names as its sample translations, the
+# hexapod's X and Y. The server's flat-field axis setting says both move,
+# so both are claimed, even while one is told to go nowhere: a claim says
+# what a run may move, and a setting that changes between runs is not
+# something a claim can follow.
 #
-# The acquisition software here names three axes and only one of them
-# exists. Asked for its sample translations it returns `TODO_SAMPLE_X` and
-# `TODO_SAMPLE_Y`, because the beamline is in commissioning and nobody has
-# filled them in. devices.toml holds that story and holds neither string.
+# The row used to claim the rotation stage alone. Asked for its sample
+# translations then, the software answered `TODO_SAMPLE_X` and
+# `TODO_SAMPLE_Y`, because nobody had filled them in, so claiming only
+# what answered was the honest draft. devices.toml holds that story. Once
+# the two names became hexapod axes, a row claiming only the rotation
+# stage under-declared what the scan drives, and a rival writer on either
+# axis would have been let in beside it.
 #
-# So a scan here can turn the sample and cannot move it clear of
-# the beam, which is what a flat field needs. The row below is honest about
-# that by claiming only what answers. It is not a routine anybody should run
-# for data, and `confirmed = false` is doing its job: this is a draft of
-# what the beamline would claim once it has axes to claim, not a routine
-# waiting for permission.
+# `confirmed = false` still does its job. Confirming the row is what lets
+# it drive the real station, and that is a decision about beamline time.
 #
 # The hexapod base Y in devices.toml is deliberately not here. It carries
 # the assembly rather than the sample, and the beamline warns against
@@ -97,11 +102,13 @@
 # as the simulator row was by a conductor whose run table names no
 # station.
 #
-# What it waits on is the host rather than this file: a conductor that
+# What it waited on was the host rather than this file: a conductor that
 # reads a station list, with a run table naming `19bm:`, `19bmSoft:` and
-# `19bmHXP:`. The list has to hold the server's own namespace or the
-# conductor refuses to start, which is what stops a repoint from leaving
-# it behind, and it must not name the simulator's, which would let a row
+# `19bmHXP:`. This beamline's conductor has one now, and all three axes the
+# row claims sit under it. The list has to hold the server's own
+# namespace or the conductor refuses to start, which stops a repoint
+# from leaving it behind, and it must not name the simulator's, which
+# would let a row
 # claiming the simulator run on the station again. beamlines/verify_hosts.py
 # reads the list off the host and measures this row against it, so whether
 # the two agree can be seen before anybody confirms anything.
@@ -126,7 +133,7 @@ confirmed = false
   [[procedure.step]]
   kind = "run"
   operation = "collect"
-  scopes = ["19bmSoft:aero:m1"]
+  scopes = ["19bmSoft:aero:m1", "19bmHXP:m1", "19bmHXP:m2"]
   parameters = { config = "smoke-19bm" }
 
 # The first routine here that would drive real hardware, and the smallest
