@@ -225,8 +225,8 @@ confirmed = false
 # somebody else's sample.
 #
 # The token reads APS:DM:19BM now, and the deployment's 19-bm place was
-# moved there, to one experiment's data folder, so that a scan collected
-# here and the move that follows it name the same folder. A path at 19-bm
+# moved there, to one experiment's folder, so that a scan collected here
+# and the move that follows it name the same folder. A path at 19-bm
 # under the collection these rows read no longer resolves, which is why
 # the row that moved the file out is retired.
 #
@@ -334,12 +334,19 @@ confirmed = false
 #
 # ## The chain
 #
-# This beamline's conductor holds the mover, with two places and one
-# route, 19-bm to alcf, and the processor, with alcf as its one place and
-# tomocupy-19bm, the configuration in processing.toml beside this file, as
-# its one configuration. 19-bm is rooted at one experiment's data folder
-# on APS:DM:19BM, the folder the scan server writes into, and alcf at the
-# 19-BM area of the computing facility's collection.
+# This beamline's conductor holds the mover, with two places and a route
+# each way between them, and the processor, with alcf as its one place
+# and tomocupy-19bm, the configuration in processing.toml beside this
+# file, as its one configuration. 19-bm is rooted at one experiment's
+# folder on APS:DM:19BM, and alcf at the 19-BM area of the computing
+# facility's collection.
+#
+# The experiment folder rather than its data folder, because the archive
+# keeps what a beamline collects in data/ and what is made from it in
+# analysis/, and one place can then hold both ends of a round trip: a
+# scan lands under data/ and its reconstruction comes home under
+# analysis/, each named by its path. A place for each would need `move`
+# defined again, because the keeper froze its list of places with it.
 #
 # The retired send row landed the file under alcf at the path it had at
 # 19-bm, and the process row reads it there. It overrides nothing. Its
@@ -355,10 +362,11 @@ confirmed = false
 # _rec, the suffix the facility gives its own reconstructions, and the
 # processor refuses an output folder that already holds anything.
 #
-# The process row is confirmed and the last is not. Nothing has a route
-# home yet: no destination at 19-bm has been shown to be writable through
-# its collection, and a row whose route is missing would be refused by
-# the conductor at the first step rather than here.
+# The process row is confirmed and the last is not. A route home exists
+# now, and the experiment's analysis folder takes a write through its
+# collection, but the last row would bring a reconstruction of somebody
+# else's sample, about 33GB, into this experiment's analysis folder, so
+# it stays a draft.
 
 [[procedure]]
 name = "Process monet 0006 at the computing facility"
