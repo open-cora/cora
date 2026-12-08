@@ -341,19 +341,29 @@ confirmed = false
 #
 # ## The chain
 #
-# This beamline's conductor holds the mover, with two places and a route
-# each way between them, and the processor, with alcf as its one place
-# and tomocupy-19bm, the configuration in processing.toml beside this
-# file, as its one configuration. 19-bm is rooted at one experiment's
-# folder on APS:DM:19BM, and alcf at the 19-BM area of the computing
-# facility's collection.
+# This beamline's conductor holds the mover and the processor. The
+# processor has alcf as its one place and tomocupy-19bm, the configuration
+# in processing.toml beside this file, as its one configuration. The mover
+# holds 19-bm and alcf with a route each way between them, which is the
+# chain these rows use. 19-bm is rooted at one experiment's folder on
+# APS:DM:19BM, and alcf at the 19-BM area of the computing facility's
+# collection.
 #
 # The experiment folder rather than its data folder, because the archive
 # keeps what a beamline collects in data/ and what is made from it in
 # analysis/, and one place can then hold both ends of a round trip: a
 # scan lands under data/ and its reconstruction comes home under
-# analysis/, each named by its path. A place for each would need `move`
-# defined again, because the keeper froze its list of places with it.
+# analysis/, each named by its path.
+#
+# The mover holds a second pair beside that one, used by no row here.
+# 19-bm-dm is rooted at the top of APS:DM:19BM, so a path under it starts
+# with the month and the experiment and reaches any experiment the archive
+# keeps. alcf-iri is rooted at the 19-BM area of another project on the same
+# computing facility's collection, and the one route runs from 19-bm-dm to
+# it. They carry scans that were collected outside this system to where a
+# pipeline there reads them. Adding them needed no new operation, because
+# `move` names its places by a pattern and the conductor refuses a place
+# its settings do not hold.
 #
 # The retired send row landed the file under alcf at the path it had at
 # 19-bm, and the process row reads it there. It overrides nothing. Its
