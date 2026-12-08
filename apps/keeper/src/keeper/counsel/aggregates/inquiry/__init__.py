@@ -4,6 +4,7 @@ from keeper.counsel.aggregates.inquiry.events import (
     InquiryAnswered,
     InquiryClaimed,
     InquiryEvent,
+    InquiryGroundsGiven,
     InquiryMade,
     from_stored,
     to_payload,
@@ -15,16 +16,19 @@ from keeper.counsel.aggregates.inquiry.read import (
     load_inquiry_with_version,
 )
 from keeper.counsel.aggregates.inquiry.state import (
+    INQUIRY_GROUNDS_MAX_LENGTH,
     INQUIRY_OBJECTIVE_MAX_LENGTH,
     Inquiry,
     InquiryAlreadyExistsError,
     InquiryCannotBeAnsweredError,
     InquiryCannotBeClaimedError,
     InquiryConclusion,
+    InquiryGrounds,
     InquiryNotFoundError,
     InquiryObjective,
     InquiryStatus,
     InvalidInquiryConclusionError,
+    InvalidInquiryGroundsError,
     InvalidInquiryObjectiveError,
     InvalidInquiryObservationError,
 )
@@ -35,6 +39,7 @@ from keeper.counsel.aggregates.inquiry.summary import (
 )
 
 __all__ = [
+    "INQUIRY_GROUNDS_MAX_LENGTH",
     "INQUIRY_OBJECTIVE_MAX_LENGTH",
     "INQUIRY_STREAM_TYPE",
     "Inquiry",
@@ -45,6 +50,8 @@ __all__ = [
     "InquiryClaimed",
     "InquiryConclusion",
     "InquiryEvent",
+    "InquiryGrounds",
+    "InquiryGroundsGiven",
     "InquiryMade",
     "InquiryNotFoundError",
     "InquiryObjective",
@@ -53,6 +60,7 @@ __all__ = [
     "InquirySummaryLookup",
     "InquirySummaryPage",
     "InvalidInquiryConclusionError",
+    "InvalidInquiryGroundsError",
     "InvalidInquiryObjectiveError",
     "InvalidInquiryObservationError",
     "evolve",

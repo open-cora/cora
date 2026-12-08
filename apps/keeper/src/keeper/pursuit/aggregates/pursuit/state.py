@@ -343,11 +343,12 @@ class PursuitRoundCannotBeOpenedError(Exception):
     pursuit because the round is what was refused, the way
     `ExecutionStepNotFoundError` is named for the step.
 
-    `reason` says which of the three refusals it was, because they call for
-    opposite responses. A stopped pursuit is finished. An exhausted one
-    needs a person to decide whether to authorize more. One already asking
-    about that execution has the answer coming, and the caller should wait
-    rather than do anything.
+    `reason` says which refusal it was, because they call for opposite
+    responses. A stopped pursuit is finished. A held one is waiting for a
+    person to resume or withdraw it. An exhausted one needs a person to
+    decide whether to authorize more. One already asking about that
+    execution has the answer coming, and the caller should wait rather
+    than do anything.
     """
 
     def __init__(self, pursuit_id: UUID, reason: str) -> None:
@@ -554,6 +555,12 @@ class Pursuit:
     `stopped_by` is whoever withdrew it, and is None on a running pursuit
     and on any other way of stopping. There is one other way at present and
     it is not modelled here yet.
+
+    `holding_index` is the number of the round whose close put the pursuit
+    on hold, and is None unless it is held. The fold sets it from the
+    closing event, because which round that was cannot be read off the
+    rounds afterwards: they are kept in the order they opened, and they can
+    close in any order.
     """
 
     id: UUID
@@ -569,6 +576,7 @@ class Pursuit:
     rounds: tuple[PursuitRound, ...] = ()
     charged: Mapping[BudgetDimension, int] = field(default_factory=dict[BudgetDimension, int])
     stopped_by: UUID | None = None
+    holding_index: int | None = None
 
     @property
     def is_running(self) -> bool:
@@ -579,6 +587,18 @@ class Pursuit:
         and this one cannot disagree with the status it reads.
         """
         return self.status is PursuitStatus.RUNNING
+
+    @property
+    def holding_round(self) -> PursuitRound | None:
+        """The round whose answer is holding the pursuit, or None if it is not held.
+
+        Not the last round. A round opened after it may still be open, and
+        one opened before it may have closed after it, so the last round in
+        opening order is only sometimes the one that answered last.
+        """
+        if self.status is not PursuitStatus.HELD or self.holding_index is None:
+            return None
+        return self.round_at(self.holding_index)
 
     @property
     def held_for(self) -> RoundOutcome | None:
@@ -594,9 +614,8 @@ class Pursuit:
         ran out of ideas and may be worth more data rather than more
         attention.
         """
-        if self.status is not PursuitStatus.HELD or not self.rounds:
-            return None
-        return self.rounds[-1].outcome
+        holding = self.holding_round
+        return None if holding is None else holding.outcome
 
     def round_at(self, index: int) -> PursuitRound | None:
         """The round with this number, or None if the pursuit has no such round.

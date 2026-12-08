@@ -21,6 +21,17 @@ which of the two it is looking at, and the aggregate is explicit that
 such a driver must survive being restarted and being duplicated, neither
 of which it can do from memory. So the list is here rather than left to
 be inferred.
+
+`spent` and `exhausted_by` are read at the moment of the request, and
+nothing else in the response is. A pursuit that has run out still reads
+Running, because running out is worked out rather than recorded, so
+without these two a driver refused every round could not tell why and a
+person could not see that the loop has nothing left to spend.
+
+`held_for` and `held_because` say why a held pursuit is waiting: how the
+round that holds it ended, and the word its thinker named, if it named one.
+The listing carries the first and not the second, because the second lives
+on the inquiry and a page of pursuits would need a column for it.
 """
 
 from typing import Annotated
@@ -75,11 +86,39 @@ class PursuitResponse(BaseModel):
     budget: dict[BudgetDimension, int]
     started_at: str
     status: PursuitStatus = Field(
-        description="Running while it may still authorize work, Stopped once it may not."
+        description=(
+            "Running while it may still authorize work, Held while it waits for a "
+            "person to resume or withdraw it, Stopped once it may not."
+        )
     )
     stopped_by: UUID | None = Field(
         default=None,
         description="Who withdrew it, when that is how it stopped.",
+    )
+    spent: dict[BudgetDimension, int] = Field(
+        description=(
+            "What it has consumed so far in every dimension, bounded or not, as of this request."
+        )
+    )
+    exhausted_by: BudgetDimension | None = Field(
+        default=None,
+        description=(
+            "The first bounded dimension with nothing left, or null. A pursuit "
+            "that has run out still reads Running, and no round can open on it."
+        ),
+    )
+    held_for: RoundOutcome | None = Field(
+        default=None,
+        description=(
+            "While Held, how the round that holds it ended: Stalled when the thinker "
+            "saw nothing to run next, Referred when it asked for a person."
+        ),
+    )
+    held_because: str | None = Field(
+        default=None,
+        description=(
+            "While Held, the one word the holding round's thinker named for why, if it named one."
+        ),
     )
     rounds: list[PursuitRoundResponse] = Field(
         default_factory=list[PursuitRoundResponse],
@@ -117,12 +156,13 @@ async def get_pursuit(
     principal_id: Annotated[UUID, Depends(get_principal_id)],
     surface_id: Annotated[UUID, Depends(get_surface_id)],
 ) -> PursuitResponse:
-    pursuit = await handler(
+    reading = await handler(
         GetPursuit(pursuit_id=pursuit_id),
         principal_id=principal_id,
         correlation_id=cid,
         surface_id=surface_id,
     )
+    pursuit = reading.pursuit
     return PursuitResponse(
         pursuit_id=pursuit.id,
         actor_id=pursuit.actor_id,
@@ -135,6 +175,10 @@ async def get_pursuit(
         started_at=pursuit.started_at.isoformat(),
         status=pursuit.status,
         stopped_by=pursuit.stopped_by,
+        spent=dict(reading.spent),
+        exhausted_by=reading.exhausted_by,
+        held_for=pursuit.held_for,
+        held_because=reading.held_because,
         rounds=[
             PursuitRoundResponse(
                 index=turn.index,

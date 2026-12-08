@@ -66,6 +66,7 @@ None of the three is a quality score. They say how much was visible, never
 whether the conclusion was good.
 """
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
@@ -113,6 +114,60 @@ class InquiryObjective:
     """
 
     value: str
+
+
+INQUIRY_GROUNDS_MAX_LENGTH = 64
+"""The longest ground word this record will hold.
+
+Long enough for a few words naming why, short enough that it cannot become
+the explanation itself.
+"""
+
+_GROUNDS_SHAPE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+class InvalidInquiryGroundsError(ValueError):
+    """The grounds were longer than the bound, or not lower-case words joined by hyphens."""
+
+    def __init__(self, value: str) -> None:
+        super().__init__(
+            f"Inquiry grounds must be 1 to {INQUIRY_GROUNDS_MAX_LENGTH} characters of "
+            f"lower-case words joined by hyphens, got {value!r}"
+        )
+        self.value = value
+
+
+@dataclass(frozen=True)
+class InquiryGrounds:
+    """What the thinker named as the reason for its conclusion, in one word.
+
+    A word and not a sentence, and the difference is the whole design. What
+    a thinker said is the reasoning this record declines to hold: a
+    sentence is an assertion nobody here witnessed, and free text on an
+    event cannot be corrected or erased once it quotes somebody. A word
+    from a vocabulary each thinker keeps is something a person triaging a
+    held pursuit can act on, and its shape is checked rather than trusted.
+
+    The shape is lower-case words of letters and digits joined by single
+    hyphens. Spaces, capitals and punctuation are what a sentence needs and
+    a label does not, so refusing them is what keeps the field a label.
+
+    Not an enumeration. Which grounds a thinker can name is its own
+    vocabulary and changes with it, so a closed set here would refuse a
+    thinker that learned to say something new.
+    """
+
+    value: str
+
+    def __post_init__(self) -> None:
+        """Refuse a value that is too long or is not shaped like a label.
+
+        Not trimmed first, unlike the objective. A label with spaces around
+        it is a caller that built the word wrong, and quietly fixing it
+        would hide which caller.
+        """
+        if len(self.value) > INQUIRY_GROUNDS_MAX_LENGTH or not _GROUNDS_SHAPE.fullmatch(self.value):
+            raise InvalidInquiryGroundsError(self.value)
 
 
 class InquiryStatus(StrEnum):
@@ -287,6 +342,10 @@ class Inquiry:
     `proposal_id` is set on the `PROPOSE` arm and on no other. That is the
     one thing the answer event could carry wrongly, and the decider refuses
     it in both directions.
+
+    `grounds` is None unless the thinker named one. It arrives on an event
+    of its own beside the answer, so an answer given without one is a
+    complete answer rather than half of one.
     """
 
     id: UUID
@@ -299,6 +358,7 @@ class Inquiry:
     observed_step_count: int | None = None
     execution_ended: bool | None = None
     proposal_id: UUID | None = None
+    grounds: InquiryGrounds | None = None
 
     @property
     def is_answered(self) -> bool:
@@ -322,16 +382,19 @@ class Inquiry:
 
 
 __all__ = [
+    "INQUIRY_GROUNDS_MAX_LENGTH",
     "INQUIRY_OBJECTIVE_MAX_LENGTH",
     "Inquiry",
     "InquiryAlreadyExistsError",
     "InquiryCannotBeAnsweredError",
     "InquiryCannotBeClaimedError",
     "InquiryConclusion",
+    "InquiryGrounds",
     "InquiryNotFoundError",
     "InquiryObjective",
     "InquiryStatus",
     "InvalidInquiryConclusionError",
+    "InvalidInquiryGroundsError",
     "InvalidInquiryObjectiveError",
     "InvalidInquiryObservationError",
 ]

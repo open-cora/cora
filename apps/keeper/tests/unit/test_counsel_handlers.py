@@ -614,6 +614,34 @@ async def test_answering_an_inquiry_appends_after_the_genesis() -> None:
     assert [row.event_type for row in stored] == ["InquiryMade", "InquiryAnswered"]
 
 
+async def test_an_answer_with_grounds_writes_them_behind_it_and_reads_them_back() -> None:
+    deps = _kernel()
+    inquiry_id = await _an_inquiry(deps)
+
+    await bind_answer_inquiry(deps)(
+        AnswerInquiry(
+            inquiry_id=inquiry_id,
+            conclusion=InquiryConclusion.ABSTAIN,
+            observed_step_count=1,
+            execution_ended=False,
+            grounds="no-new-data",
+        ),
+        principal_id=uuid4(),
+        correlation_id=uuid4(),
+    )
+
+    stored, _version = await deps.event_store.load(INQUIRY_STREAM_TYPE, inquiry_id)
+    inquiry = await load_inquiry(deps.event_store, inquiry_id)
+    assert [row.event_type for row in stored] == [
+        "InquiryMade",
+        "InquiryAnswered",
+        "InquiryGroundsGiven",
+    ]
+    assert inquiry is not None
+    assert inquiry.grounds is not None
+    assert inquiry.grounds.value == "no-new-data"
+
+
 async def test_a_propose_answer_naming_a_proposal_that_exists_is_recorded() -> None:
     """The join this aggregate adds, and the handler's one sideways read."""
     deps = _kernel()

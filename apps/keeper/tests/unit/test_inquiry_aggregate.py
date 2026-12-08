@@ -1,16 +1,17 @@
-"""The Inquiry aggregate: its three events, its fold, and the round trip.
+"""The Inquiry aggregate: its four events, its fold, and the round trip.
 
-Three events and three states, so there is a state machine with a branch in
-it: an inquiry may reach Answered through Claimed or straight from Open. The
-branch is the thing worth pinning, because every derivation of the status
-downstream has to agree about it and each of them spells the rule
-differently.
+Three states, so there is a state machine with a branch in it: an inquiry
+may reach Answered through Claimed or straight from Open. The branch is the
+thing worth pinning, because every derivation of the status downstream has
+to agree about it and each of them spells the rule differently. The fourth
+event moves no status: it carries the grounds beside an answer.
 
-The other properties here are that both closed types are reconstructed on
+The other properties here are that every closed type is reconstructed on
 the way out of the log rather than carried as the strings the payload holds,
 and that the observation boundary survives the trip whole.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -22,9 +23,12 @@ from keeper.counsel.aggregates.inquiry import (
     InquiryAnswered,
     InquiryClaimed,
     InquiryConclusion,
+    InquiryEvent,
+    InquiryGroundsGiven,
     InquiryMade,
     InquiryObjective,
     InquiryStatus,
+    InvalidInquiryGroundsError,
     InvalidInquiryObjectiveError,
     evolve,
     fold,
@@ -70,7 +74,11 @@ def _answered(inquiry_id: object, **overrides: object) -> InquiryAnswered:
     return InquiryAnswered(**fields)  # pyright: ignore[reportArgumentType]
 
 
-def _stored(event: InquiryMade | InquiryClaimed | InquiryAnswered) -> StoredEvent:
+def _grounds(inquiry_id: object, grounds: str = "no-new-data") -> InquiryGroundsGiven:
+    return InquiryGroundsGiven(inquiry_id=inquiry_id, grounds=grounds, occurred_at=_WHEN)  # pyright: ignore[reportArgumentType]
+
+
+def _stored(event: InquiryEvent) -> StoredEvent:
     return StoredEvent(
         position=1,
         event_id=uuid4(),
@@ -211,6 +219,7 @@ def test_every_event_survives_the_round_trip_through_the_log() -> None:
             execution_ended=False,
             proposal_id=uuid4(),
         ),
+        _grounds(made.inquiry_id),
     ]
 
     assert [from_stored(_stored(event)) for event in events] == events
@@ -223,6 +232,44 @@ def test_folding_stored_rows_gives_what_folding_the_events_gave() -> None:
     events = [made, _claimed(made.inquiry_id), _answered(made.inquiry_id)]
 
     assert fold([from_stored(_stored(event)) for event in events]) == fold(events)
+
+
+def test_folding_grounds_beside_an_answer_records_the_word_and_moves_nothing() -> None:
+    made = _made()
+    answered = fold([made, _answered(made.inquiry_id)])
+
+    state = fold([made, _answered(made.inquiry_id), _grounds(made.inquiry_id)])
+
+    assert state is not None
+    assert answered is not None
+    assert state.grounds is not None
+    assert state.grounds.value == "no-new-data"
+    assert replace(state, grounds=None) == answered
+    assert state.status is InquiryStatus.ANSWERED
+
+
+def test_an_answer_folded_without_grounds_carries_none() -> None:
+    made = _made()
+
+    state = fold([made, _answered(made.inquiry_id)])
+
+    assert state is not None
+    assert state.grounds is None
+
+
+def test_grounds_no_longer_shaped_like_a_word_fail_at_the_fold() -> None:
+    """The value object is rebuilt on the way out, so grounds stored before
+    the shape was checked, or written around it, cannot reach a caller as a
+    sentence."""
+    made = _made()
+
+    with pytest.raises(InvalidInquiryGroundsError):
+        fold([made, _answered(made.inquiry_id), _grounds(made.inquiry_id, "No new data.")])
+
+
+def test_giving_grounds_for_an_inquiry_that_was_never_made_is_refused() -> None:
+    with pytest.raises(ValueError, match="InquiryGroundsGiven"):
+        evolve(None, _grounds(uuid4()))
 
 
 def test_a_conclusion_outside_the_four_fails_at_the_fold() -> None:

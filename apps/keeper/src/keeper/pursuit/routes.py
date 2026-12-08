@@ -39,8 +39,8 @@ Four shapes:
          PursuitCannotBeWithdrawnError
              the pursuit had already stopped
          PursuitRoundCannotBeOpenedError
-             the pursuit has stopped, has spent a budget dimension, or
-             has already asked about that execution
+             the pursuit is held or has stopped, has spent a budget
+             dimension, or has already asked about that execution
          PursuitRoundCannotBeClosedError
              the pursuit is not running, there is no such round, it has
              already closed, its inquiry carries no answer yet, or a run

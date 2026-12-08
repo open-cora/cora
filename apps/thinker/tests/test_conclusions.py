@@ -62,11 +62,21 @@ def test_stop_and_abstain_are_different_types_rather_than_one_with_a_flag() -> N
     assert Stop(said="met") != Abstain(said="met")
 
 
-def test_only_a_proposal_carries_something_the_keeper_can_store() -> None:
+def test_every_conclusion_carries_said_and_grounds_and_only_a_proposal_carries_runs() -> None:
     named = {arm.__name__: {f.name for f in dataclasses.fields(arm)} for arm in ARMS}
-    assert named["Propose"] == {"runs", "said"}
+    assert named["Propose"] == {"runs", "said", "grounds"}
     assert {f.name for f in dataclasses.fields(Run)} == {"operation_id", "parameters"}
-    assert named["Stop"] == named["Abstain"] == named["Refer"] == {"said"}
+    assert named["Stop"] == named["Abstain"] == named["Refer"] == {"said", "grounds"}
+
+
+@pytest.mark.parametrize("arm", ARMS, ids=lambda arm: arm.__name__)
+def test_a_conclusion_names_no_grounds_unless_it_is_given_some(arm: type) -> None:
+    """Optional, so a thinking that has no vocabulary yet builds every arm
+    exactly as it did before the field existed."""
+    conclusion = (
+        arm(said="because") if arm is not Propose else Propose((Run("p", {}),), said="because")
+    )
+    assert conclusion.grounds is None
 
 
 def test_a_proposal_with_no_run_in_it_cannot_be_built() -> None:

@@ -13,6 +13,8 @@ from keeper.counsel.aggregates.inquiry import (
     InquiryAnswered,
     InquiryCannotBeAnsweredError,
     InquiryConclusion,
+    InquiryGrounds,
+    InquiryGroundsGiven,
     InquiryNotFoundError,
     InquiryStatus,
     InvalidInquiryConclusionError,
@@ -26,7 +28,7 @@ def decide(
     command: AnswerInquiry,
     *,
     now: datetime,
-) -> list[InquiryAnswered]:
+) -> list[InquiryAnswered | InquiryGroundsGiven]:
     """Decide the events produced by answering an inquiry.
 
     Invariants:
@@ -38,6 +40,14 @@ def decide(
         execution had -> InvalidInquiryObservationError
       - A Propose conclusion must carry a proposal, and the other three must
         not -> InvalidInquiryConclusionError
+      - Grounds, when given, must be lower-case words joined by hyphens and
+        no longer than the bound -> InvalidInquiryGroundsError
+
+    **The grounds ride a second event, and only when given.** The answer
+    is the act the command asked for and is built on every path; the
+    grounds are a fact it may bring with it. Checked before anything is
+    built, so a word of the wrong shape refuses the whole answer rather
+    than recording the conclusion and losing why.
 
     **Answered from open as well as from claimed.** A thinker handed its
     question never claims one, and refusing its answer would lose a
@@ -90,7 +100,8 @@ def decide(
             command.conclusion,
             cause="named a proposal, which only Propose may do",
         )
-    return [
+    grounds = None if command.grounds is None else InquiryGrounds(command.grounds)
+    events: list[InquiryAnswered | InquiryGroundsGiven] = [
         InquiryAnswered(
             inquiry_id=command.inquiry_id,
             conclusion=command.conclusion.value,
@@ -100,6 +111,15 @@ def decide(
             occurred_at=now,
         )
     ]
+    if grounds is not None:
+        events.append(
+            InquiryGroundsGiven(
+                inquiry_id=command.inquiry_id,
+                grounds=grounds.value,
+                occurred_at=now,
+            )
+        )
+    return events
 
 
 __all__ = ["decide"]

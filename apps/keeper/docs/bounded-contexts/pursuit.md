@@ -122,7 +122,9 @@ The two vocabularies are kept apart on purpose. A conclusion is what a thinker r
 
 Only the advancing outcome leaves the pursuit running, and that asymmetry is the whole control flow: a loop continues while there is something to run and stops or waits otherwise.
 
-**Holding is the decision this context was asked for twice.** Abstain and Refer could both have stopped a pursuit, and the argument for stopping is that a loop nobody is driving is a loop that should end. The argument that won is that both are answerable. Nothing to go on may stop being true when more data lands, and a referral is answered by whoever was referred to. Neither is a reason to throw an authorization away, so neither does, and `resume_pursuit` is how one comes back.
+**Holding is the decision this context was asked for twice.** Abstain and Refer could both have stopped a pursuit, and the argument for stopping is that a loop nobody is driving is a loop that should end. The argument that won is that both are answerable. Nothing to go on may stop being true when more data lands, and a referral is answered by whoever was referred to. Neither is a reason to throw an authorization away, so neither does, and `resume_pursuit` is how one comes back. `withdraw_pursuit` is how one ends instead, straight from Held: making a person resume it first would hand the loop a turn before they could stop it, and the next turn of a loop is a dispatch.
+
+The single read says why a held pursuit is waiting. `held_for` is how the round that holds it ended, and `held_because` is the one word that round's thinker named for its conclusion, if it named one, read off the inquiry the round put. The fold keeps which round that was, because rounds close in any order and the last one opened is not always the one whose close held it.
 
 Completed is not reversible, and that is the only structural difference between the three that stop the loop turning. Resuming a completed pursuit would be restarting something somebody decided was finished, and doing it quietly is how an authorization outlives the intention behind it.
 
@@ -163,6 +165,8 @@ Exhaustion is derived at the moment of asking and never recorded, and the reason
 Wall seconds run out at a moment nobody is present for. An event saying so would have to be written by whoever next called in, which would date the exhaustion to the discovery rather than to when it happened, and a pursuit nobody called about again would never get one at all.
 
 So there is no exhaustion event and no status for it. What a reader sees is a pursuit still authorized and a dimension with nothing left, which are two true facts rather than one invented one. The enum's declaration order decides which dimension is named when two run out together, so the answer is the same on every machine.
+
+The single read is where both facts show. It carries `spent`, all seven dimensions whether bounded or not, and `exhausted_by`, the first bounded one with nothing left, both worked out from the clock at the moment of the request.
 
 ## Nothing claims a pursuit
 
@@ -314,7 +318,7 @@ The Execution feature door is two names, and the first would have been six. The 
 
 Rounds are a subcollection rather than a verb, because opening one creates something that is then addressable, and closing is a verb on the round rather than on the pursuit. Charges are a collection for the same reason: each call adds one to a list rather than transitioning anything. Both answer 201, beside the genesis, because all three create something. Resuming and withdrawing are verbs on the pursuit and answer 204, because neither creates anything and handing the record back would make the common case pay for the rare one.
 
-The single read carries the whole authorization: the goal, the beamline, the scopes, the budget, who authorized it, whether it still stands and who stopped it. Every field is what somebody would be reading it to check.
+The single read carries the whole authorization: the goal, the beamline, the scopes, the budget, who authorized it, whether it still stands and who stopped it. Every field is what somebody would be reading it to check. Beside it come where the budget stands and, while the pursuit is held, why.
 
 The listing has two filters, which follows [Equipment's](equipment.md#the-listing-and-why-it-has-three-filters) rule rather than Counsel's, and for a comparable reason: both filters have a caller who cannot work without one. The extra against the sibling listings is the beamline, and a pursuit names one in a way a proposal or an inquiry does not, because it is the authorization to run work there. So `?beamline=2-bm&status=Running` is the question somebody standing at a beamline asks, and `?status=Held` is the other one, which loops have stopped asking and are waiting for a person. Each row says which of the two answerable conclusions put it there, because one needs attention and the other needs data.
 
@@ -357,7 +361,7 @@ The three events that stop or restart a pursuit each name the person who did it,
 | `UnauthorizedError` | 403 | We know who is asking and they may not. Different from 401, where we do not know. |
 | `PursuitNotFoundError` | 404 | The id names no pursuit. |
 | `PursuitAlreadyExistsError` | 409 | Starting was aimed at an id that already has a history. |
-| `PursuitRoundCannotBeOpenedError` | 409 | The pursuit is not running, or it has already asked about this run. |
+| `PursuitRoundCannotBeOpenedError` | 409 | The pursuit is held or has stopped, has spent one of its budget dimensions, or has already asked about this run. |
 | `PursuitRoundCannotBeClosedError` | 409 | No such round, it is already closed, or its question has no answer yet. Or, on a proposal, a run names a place or a compute place the pursuit does not authorize, or is of an operation whose place use nobody has declared; the reason names the run, the parameter and the place. |
 | `PursuitCannotBeResumedError` | 409 | It is running, or it was stopped for good. |
 | `PursuitCannotBeWithdrawnError` | 409 | It has already stopped. |
@@ -414,7 +418,7 @@ Four commits first, and a fifth that is not this context's; places came later.
 
 ## What is not here yet
 
-**Anything that reports what a pursuit has spent.** The aggregate computes all seven dimensions and nothing publishes them. The single read returns the limits, the listing returns a round count, and a person wanting to know how much of a budget is left has to read the log. That is a gap rather than a decision: the arithmetic exists and no surface asks it.
+**What a pursuit has spent, on the listing.** The single read reports all seven dimensions and the one that ran out. The listing carries a round count, so finding every pursuit at a beamline that has nothing left means reading each one.
 
 **The driver.** Discussed above, and the only reason its absence is comfortable is that hosting it is reversible.
 
@@ -436,4 +440,4 @@ Four commits first, and a fifth that is not this context's; places came later.
 
 **A schedule.** Nothing says when a pursuit should next act. That is the caller's business, and a field here would be an instruction this system has no way to carry out.
 
-**Anything that makes exhaustion visible.** Two acts reach Stopped, a withdrawal and a round completing, and running out of budget is neither. It is a fact about the clock and a counter rather than something anybody did, which is why it has no event, and the consequence is that an exhausted pursuit reads as Running on every surface here. What it cannot do is open another round. A reader has to ask for the budget to tell the two apart, and the budget is the thing no surface reports.
+**Anything that ends an exhausted pursuit.** Two acts reach Stopped, a withdrawal and a round completing, and running out of budget is neither. It is a fact about the clock and a counter rather than something anybody did, which is why it has no event, and the consequence is that an exhausted pursuit reads as Running on every surface here and stays that way until somebody withdraws it. What it cannot do is open another round. The single read names the dimension that ran out; the listing's status filter cannot tell the two apart.

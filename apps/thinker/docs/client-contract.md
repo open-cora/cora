@@ -27,7 +27,7 @@ which is the whole of its contract.
 | ask | `POST /inquiries` | put a question, when this thinker is the one asking |
 | question | `GET /inquiries/{inquiry_id}` | read back a question somebody else put |
 | claim | `POST /inquiries/{inquiry_id}/claim` | say this thinker has it, and hear whether it does |
-| answer | `POST /inquiries/{inquiry_id}/answer` | write the conclusion and how much was seen |
+| answer | `POST /inquiries/{inquiry_id}/answer` | write the conclusion, how much was seen, and the grounds when there are some |
 | propose | `POST /plans` | put a plan forward, one run or several, in the order they are meant to run |
 
 Reading is two requests because the keeper answers in two places, and it is right

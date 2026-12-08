@@ -34,6 +34,7 @@ from keeper.infrastructure.settings import Settings
 from keeper.pursuit.aggregates.pursuit import (
     PURSUIT_GOAL_MAX_LENGTH,
     PURSUIT_MAX_SCOPES,
+    BudgetDimension,
 )
 
 pytestmark = pytest.mark.contract
@@ -356,6 +357,22 @@ def test_a_round_past_the_budget_is_a_conflict_naming_the_dimension(
         assert "Rounds" in past.json()["detail"]
 
 
+def test_a_pursuit_that_has_run_out_reads_back_running_with_the_dimension_named(
+    client: TestClient,
+) -> None:
+    """Only this tier can see the two fields reach the body, and a driver
+    refused every round has nothing else to learn why from."""
+    with client:
+        pursuit_id = _a_pursuit(client, budget={"Rounds": 1})
+        client.post(f"/pursuits/{pursuit_id}/rounds", json={"execution_id": _an_execution(client)})
+
+        read = client.get(f"/pursuits/{pursuit_id}").json()
+
+        assert (read["status"], read["exhausted_by"]) == ("Running", "Rounds")
+        assert read["spent"]["Rounds"] == 1
+        assert set(read["spent"]) == {dimension.value for dimension in BudgetDimension}
+
+
 def test_a_round_naming_an_execution_that_does_not_exist_is_a_404(client: TestClient) -> None:
     """`ExecutionNotFoundError` is Execution's and reaches a Pursuit route.
     Nothing in this context registers it, and only this tier can say
@@ -660,6 +677,40 @@ def test_closing_on_an_abstention_holds_the_pursuit_and_it_can_be_resumed(
         assert (closed.json()["outcome"], held) == ("Stalled", "Held")
         assert resumed.status_code == 204, resumed.text
         assert client.get(f"/pursuits/{pursuit_id}").json()["status"] == "Running"
+
+
+def test_a_held_pursuit_reads_back_how_it_was_held_and_the_word_named_for_it(
+    client: TestClient,
+) -> None:
+    """Only this tier can see the word cross from the inquiry's route onto
+    the pursuit's read, which is two contexts and two doors apart."""
+    with client:
+        pursuit_id = _a_pursuit(client)
+        _an_answered_round(client, pursuit_id, conclusion="Refer", grounds="calibration-drift")
+        client.post(f"/pursuits/{pursuit_id}/rounds/0/close")
+
+        held = client.get(f"/pursuits/{pursuit_id}").json()
+        client.post(f"/pursuits/{pursuit_id}/resume")
+        resumed = client.get(f"/pursuits/{pursuit_id}").json()
+
+        assert (held["status"], held["held_for"], held["held_because"]) == (
+            "Held",
+            "Referred",
+            "calibration-drift",
+        )
+        assert (resumed["held_for"], resumed["held_because"]) == (None, None)
+
+
+def test_a_held_pursuit_can_be_withdrawn_without_being_resumed(client: TestClient) -> None:
+    with client:
+        pursuit_id = _a_pursuit(client)
+        _an_answered_round(client, pursuit_id, conclusion="Refer")
+        client.post(f"/pursuits/{pursuit_id}/rounds/0/close")
+
+        withdrawn = client.post(f"/pursuits/{pursuit_id}/withdraw")
+
+        assert withdrawn.status_code == 204, withdrawn.text
+        assert client.get(f"/pursuits/{pursuit_id}").json()["status"] == "Stopped"
 
 
 def test_closing_a_round_whose_inquiry_has_no_answer_is_a_conflict(

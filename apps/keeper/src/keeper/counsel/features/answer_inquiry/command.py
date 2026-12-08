@@ -38,6 +38,11 @@ class AnswerInquiry:
     with `Propose` and with nothing else. The proposal is made first, on
     its own stream, and named here.
 
+    `grounds` is one word naming why, from the thinker's own vocabulary,
+    and it is optional because a conclusion is complete without it. It
+    arrives as a plain string and the decider builds the value object, so
+    a word of the wrong shape is refused there with the domain's message.
+
     `occurred_at` is when the thinking finished, as the caller reports it,
     and a caller who omits it gets the moment the report arrived.
     """
@@ -47,6 +52,7 @@ class AnswerInquiry:
     observed_step_count: int
     execution_ended: bool
     proposal_id: UUID | None = None
+    grounds: str | None = None
     occurred_at: datetime | None = None
 
     def __post_init__(self) -> None:

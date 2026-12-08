@@ -64,6 +64,17 @@ measurement and is assertion.
 **A structured reason.** `said` is free text and is treated as free text.
 Parsing it into fields here would turn whatever the inference happened to
 phrase into a claim this package makes.
+
+## The one word that may travel with any of the four
+
+`grounds` is optional on every arm and is not a parse of `said`. It is a
+word a thinking chooses from its own vocabulary, in code, to say which kind
+of conclusion this was, and it reaches the inquiry beside the answer where
+`said` never does. The keeper holds it only as lower-case letters and
+digits with single hyphens between words, at most 64 characters, and
+refuses the whole answer otherwise. So a vocabulary belongs in code where a
+test can see every word, and a word built from a model's prose would cost
+answers rather than add a reason.
 """
 
 from __future__ import annotations
@@ -113,10 +124,12 @@ class Propose:
     `said` does not travel with it. The proposal record deliberately carries
     no reason, and a thinker that smuggled one into a run's parameters would
     be writing unbounded free text into a table nothing can edit afterwards.
+    `grounds` goes onto the inquiry with the answer, never onto the proposal.
     """
 
     runs: tuple[Run, ...]
     said: str
+    grounds: str | None = None
 
     def __post_init__(self) -> None:
         if not self.runs:
@@ -133,6 +146,7 @@ class Stop:
     """
 
     said: str
+    grounds: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +161,7 @@ class Abstain:
     """
 
     said: str
+    grounds: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +175,7 @@ class Refer:
     """
 
     said: str
+    grounds: str | None = None
 
 
 Conclusion = Propose | Stop | Abstain | Refer

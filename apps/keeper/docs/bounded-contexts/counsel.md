@@ -504,6 +504,7 @@ An inquiry is a question put to a thinker about one execution, and what came bac
      observed_step_count   how many steps the thinker had an outcome for
      execution_ended       whether the record was closed when it read
      proposal_id           the proposal the Propose arm wrote, and no other
+     grounds               one word the thinker named for why, if it named one
 ```
 
 A thinker reads an execution back, pairs what the procedure asked for with what became of it, and concludes one of four things: propose a run, stop, abstain, or refer it to a person. Only the first of those writes anything anywhere else. Before this aggregate existed the other three reached nothing at all, so the only thinking this system could see was the arm that happened to produce advice, and a thinker that looked carefully and concluded "nothing further is worth running" was indistinguishable from one that never ran.
@@ -568,6 +569,8 @@ Those four arrive from different reporting paths and carry different fields, so 
 
 What that trades away is a field that can be set wrong, and the decider is where it is caught: a Propose must name a proposal and the other three must not. The two refusals are opposite mistakes and share a class, so the class carries which one arrived, which is a lesson this context paid for once already.
 
+The grounds a thinker names for its conclusion ride a second event, `InquiryGroundsGiven`, in the same append as the answer and only when given. A second event rather than a field, because the answer was already in the log when grounds were added and an event in the log is never widened. An answer without one is an answer given without grounds, not one whose grounds were lost, and a word of the wrong shape refuses the whole answer rather than recording the conclusion without it.
+
 The four words are spelled the same on both sides of the wire, because they are the thinker's own. There is no shared package holding them, which is the same arrangement the conductor has with this system.
 
 ## The operations on an Inquiry
@@ -588,11 +591,13 @@ A proposer's rationale was refused here: unbounded self-justification that will 
 
 A rationale is the record defending itself. An objective is the input the answer is relative to, and a conclusion recorded without the question it answers cannot be read at all, let alone checked. It is bounded and trimmed, so it cannot grow into the reasoning this context still declines to hold, and the bound is also what lets it ride on a summary row: a list of questions with the questions taken out is a list of identifiers.
 
+**Grounds are a word, not a second free text.** At most 64 characters, in lower-case letters and digits with single hyphens between words, and the shape is checked on the way in and again at the fold. A sentence does not fit, so what the thinker said stays out of the record, and what gets in is a label a person deciding what to do about a held pursuit can act on: which kind of wait this is. It is the same choice [Custody's finding](custody.md#what-somebody-made-of-it-which-no-store-holds) makes with its judgement, one open word nothing checks against a list, with the shape added because this word comes from software whose vocabulary nobody here reviews. The vocabulary is each thinker's own, so only the shape is fixed here. The shape keeps a sentence out; it does not make a name impossible, which is why the vocabulary belongs in a thinker's code and never in a model's output.
+
 ## What an Inquiry does not hold
 
 **The case.** The thinker pairs a procedure with a record and hands the whole pairing to whatever does the thinking. None of it is copied here. `execution_id` reaches all of it, which makes this the one record in the tree that can point at its own basis rather than restating it, and it is the nearest thing to the basis this context has otherwise deferred.
 
-**The reasoning, and any confidence.** What the thinker said, and how sure it was, are both assertions this system did not witness. Recording either would claim the cognition, which is the objection that kept the Proposal from being called a Decision.
+**The reasoning, and any confidence.** What the thinker said, and how sure it was, are both assertions this system did not witness. Recording either would claim the cognition, which is the objection that kept the Proposal from being called a Decision. The grounds a thinker may name say which kind of conclusion it reached, not how it reached it.
 
 **Which model, or which thinker beyond the principal.** An actor is whoever authenticated, and Access holds no marker saying whether that was a person or a piece of software. A field here would be a copy of a fact another context does not have.
 

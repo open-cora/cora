@@ -22,6 +22,7 @@ from keeper.pursuit.aggregates.pursuit import (
     Pursuit,
     PursuitRoundCannotBeOpenedError,
     PursuitRoundOpened,
+    PursuitStatus,
 )
 from keeper.pursuit.features.open_pursuit_round.command import OpenPursuitRound
 
@@ -36,18 +37,19 @@ def decide(
     """Decide the events produced by opening a round.
 
     Invariants:
-      - The pursuit must not have stopped
+      - The pursuit must be running, neither held nor stopped
         -> PursuitRoundCannotBeOpenedError
       - No bounded dimension may have run out
         -> PursuitRoundCannotBeOpenedError
       - No round may already have asked about this execution
         -> PursuitRoundCannotBeOpenedError
 
-    Three refusals on one class, with the cause on the error, because they
+    Every refusal on one class, with the cause on the error, because they
     are all the same transition being declined and a caller needs to know
     which one it tripped. They call for opposite responses: a stopped
-    pursuit is finished, an exhausted one needs a person, and a repeat
-    means the answer is already coming.
+    pursuit is finished, a held one is waiting for a person to resume or
+    withdraw it, an exhausted one needs a person, and a repeat means the
+    answer is already coming.
 
     The exhaustion check runs before the round is counted, so a pursuit
     bounded at eight rounds opens eight and refuses the ninth. Checking
@@ -62,6 +64,10 @@ def decide(
     needs the store, and the handler has already refused a round naming one
     that does not.
     """
+    if state.status is PursuitStatus.HELD:
+        raise PursuitRoundCannotBeOpenedError(
+            command.pursuit_id, "it is held until somebody resumes or withdraws it"
+        )
     if not state.is_running:
         raise PursuitRoundCannotBeOpenedError(command.pursuit_id, "it has stopped")
     exhausted = state.exhausted_by(now=now)

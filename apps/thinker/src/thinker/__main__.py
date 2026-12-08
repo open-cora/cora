@@ -30,14 +30,17 @@ the thinker's account of itself, and the shape of the case it read.
 
 Serving prints no answer, for the same reason: nobody is waiting. What
 it prints instead is a line per turn, which is a log rather than a
-result, and `said` is lost there. That is the cost of running unattended
-and it is worth naming, because it is the one thing a person reading an
-inquiry afterwards cannot recover.
+result, and `said` rides on that line folded to one. It is the one thing a
+person reading an inquiry afterwards cannot recover, so a journal that
+keeps the line is the only place an unattended thinker's account of
+itself survives.
 
 `said` stays out of the keeper by that record's design, on both the
 proposal and the inquiry. Unbounded prose that will eventually quote a
 person does not belong in a table nobody can edit afterwards, and this is
-where it lives instead.
+where it lives instead. What may reach the inquiry is `grounds`, one word
+a thinking names from its own vocabulary, which the record holds because
+its shape keeps a sentence out.
 
 ## Why a conclusion is never a failing exit status
 
@@ -261,7 +264,8 @@ def reported(thought: Thought) -> dict[str, object]:
 
     `said` is here and does not reach the keeper. A proposal records what
     was proposed and refuses a reason by design, so this is the only place
-    a thinker's account of itself exists at all.
+    a thinker's account of itself exists at all. `grounds` is here as well
+    as on the inquiry, so a caller reading this has the whole answer.
     """
     conclusion = thought.conclusion
     reading: dict[str, object] = {
@@ -274,6 +278,7 @@ def reported(thought: Thought) -> dict[str, object]:
         "observed_step_count": thought.case.boundary().observed_step_count,
         "conclusion": type(conclusion).__name__.lower(),
         "said": conclusion.said,
+        "grounds": conclusion.grounds,
         "proposal_id": thought.proposal_id,
     }
     if isinstance(conclusion, Propose):

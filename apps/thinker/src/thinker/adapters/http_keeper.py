@@ -458,22 +458,26 @@ class HttpKeeper:
         `proposal_id` is sent as null for the three arms that have none.
         The keeper refuses the combinations that cannot be true, so this
         sends what happened and lets the record be the one that checks.
+
+        `grounds` is sent only when the conclusion names one, so an answer
+        without it is the request it always was, and a keeper that predates
+        the field is never sent a key it would have to ignore. Its shape is
+        the keeper's to check, as everything else here is.
         """
         word = CONCLUSIONS.get(type(conclusion))
         if word is None:
             raise UnknownConclusionError(type(conclusion))
 
+        body: dict[str, object] = {
+            "conclusion": word,
+            "observed_step_count": boundary.observed_step_count,
+            "execution_ended": boundary.execution_ended,
+            "proposal_id": proposal_id,
+        }
+        if conclusion.grounds is not None:
+            body["grounds"] = conclusion.grounds
         path = f"/inquiries/{inquiry_id}/answer"
-        response = self.http.post(
-            self._url(path),
-            json={
-                "conclusion": word,
-                "observed_step_count": boundary.observed_step_count,
-                "execution_ended": boundary.execution_ended,
-                "proposal_id": proposal_id,
-            },
-            headers=self._headers(),
-        )
+        response = self.http.post(self._url(path), json=body, headers=self._headers())
         if response.status_code != 204:
             raise RequestRefusedError(response.status_code, response.text, method="POST", path=path)
 

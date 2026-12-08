@@ -83,6 +83,7 @@ from thinker.think import think
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from thinker.conclusions import Conclusion
     from thinker.seams import Advising, Claiming, Concluding, Observing, Seeking
 
 DEFAULT_WAIT_SECONDS: Final = 30.0
@@ -133,10 +134,10 @@ def serve(
     go is a deployment's choice. This package has no logging, and a
     callable is the smallest thing that does not decide the question.
 
-    Nothing is printed of what was concluded beyond the word. The
-    conclusion, the boundary it was drawn from and the proposal all
-    reach the inquiry, so unlike the one-shot path there is no reader
-    standing here for whom this is the only copy.
+    What the thinker said is printed beside the word, on one line. The
+    conclusion, the boundary it was drawn from, the proposal and any
+    grounds all reach the inquiry, and what was said never does, so in
+    this mode the line is the only copy of it there is.
     """
     note("asking for questions to answer")
 
@@ -155,12 +156,23 @@ def serve(
                 advising=advising,
                 concluding=concluding,
             )
-            note(f"{question.inquiry_id}: {type(thought.conclusion).__name__.lower()}")
+            note(f"{question.inquiry_id}: {_told(thought.conclusion)}")
         except Exception as problem:
             note(f"{type(problem).__name__}: {problem}")
             pause(backoff)
 
     note("stopped asking for questions to answer")
+
+
+def _told(conclusion: Conclusion) -> str:
+    """The word, any grounds, and what was said, as one line of a log.
+
+    Whitespace is folded so prose that came back over several lines stays
+    one entry, which is what a reader scanning a journal can follow.
+    """
+    word = type(conclusion).__name__.lower()
+    grounds = "" if conclusion.grounds is None else f" ({conclusion.grounds})"
+    return f"{word}{grounds}: {' '.join(conclusion.said.split())}"
 
 
 __all__ = ["DEFAULT_BACKOFF_SECONDS", "DEFAULT_WAIT_SECONDS", "serve"]

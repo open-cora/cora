@@ -74,8 +74,8 @@ router = APIRouter(tags=["pursuit"])
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
             "description": (
-                "The pursuit has stopped, has spent one of its budget "
-                "dimensions, or has already asked about that execution."
+                "The pursuit is held or has stopped, has spent one of its "
+                "budget dimensions, or has already asked about that execution."
             ),
         },
     },

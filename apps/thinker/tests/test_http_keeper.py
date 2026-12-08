@@ -761,6 +761,38 @@ def test_answer_sends_no_proposal_on_the_arms_that_wrote_none() -> None:
     assert sent["proposal_id"] is None
 
 
+def test_answer_sends_the_grounds_a_conclusion_names() -> None:
+    keeper, http = _inquiry_keeper()
+
+    keeper.answer(
+        "inquiry-1",
+        Abstain(said="nothing new", grounds="no-new-data"),
+        Boundary(observed_step_count=0, execution_ended=False),
+        None,
+    )
+
+    sent = http.sent[0][1]
+    assert sent is not None
+    assert sent["grounds"] == "no-new-data"
+
+
+def test_answer_sends_no_grounds_key_when_the_conclusion_names_none() -> None:
+    """Absent rather than null, so an answer without grounds is the request
+    it was before the field existed."""
+    keeper, http = _inquiry_keeper()
+
+    keeper.answer(
+        "inquiry-1",
+        Refer(said="look at this"),
+        Boundary(observed_step_count=0, execution_ended=False),
+        None,
+    )
+
+    sent = http.sent[0][1]
+    assert sent is not None
+    assert "grounds" not in sent
+
+
 def test_answer_lets_a_refused_answer_through() -> None:
     keeper, _http = _inquiry_keeper(
         posts={"/inquiries/inquiry-1/answer": CannedResponse(409, text="already answered")}

@@ -1205,7 +1205,9 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
             conclusion="Abstain",
             observed_step_count=0,
             execution_ended=False,
+            grounds="no-new-data",
         )
+        answered_again = _call(client, live, "get_inquiry", inquiry_id=again["inquiry_id"])
         stalled = _call(client, live, "close_pursuit_round", pursuit_id=pursuit_id, round_index=1)
         while_held = _call(client, live, "get_pursuit", pursuit_id=pursuit_id)
         _call(client, live, "resume_pursuit", pursuit_id=pursuit_id)
@@ -1233,6 +1235,18 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
             dimension="Tokens",
             amount=500,
         )
+
+        # Spending what is left of the token budget. The pursuit still reads
+        # Running, and the read names the dimension that ran out.
+        _call(
+            client,
+            live,
+            "charge_pursuit",
+            pursuit_id=pursuit_id,
+            dimension="Tokens",
+            amount=387000,
+        )
+        run_out = _call(client, live, "get_pursuit", pursuit_id=pursuit_id)
 
         _call(client, live, "withdraw_pursuit", pursuit_id=pursuit_id)
         after_withdrawal = _call(client, live, "get_pursuit", pursuit_id=pursuit_id)
@@ -1414,6 +1428,9 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
         "ask something the person who authorized the pursuit did not"
     )
     assert asked_about["execution_id"] == execution_id
+    assert (asked_about["grounds"], answered_again["grounds"]) == (None, "no-new-data"), (
+        "an inquiry reads back the word its thinker named, and none before it is answered"
+    )
     assert (charged["total"], charged_again["total"]) == (12500, 13000), (
         "charges add to what a pursuit has spent rather than replacing it, so a "
         "reporter can send what one turn cost without reading the record first"
@@ -1426,7 +1443,12 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
         "a thinker with nothing to go on holds the loop rather than ending it, "
         "because more data may land and the authorization is still good"
     )
+    assert (while_held["held_for"], while_held["held_because"]) == ("Stalled", "no-new-data"), (
+        "a held pursuit says why it is waiting, the outcome from its own round and "
+        "the word from the inquiry that round put"
+    )
     assert after_resuming["status"] == "Running"
+    assert after_resuming["held_because"] is None
     assert [item["pursuit_id"] for item in authorized_here["items"]] == [pursuit_id], (
         "narrowing by beamline and status is the question an operator asks, and "
         "the answer has to be the loops that may run there rather than all of them"
@@ -1444,6 +1466,18 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
     ), (
         "withdrawing names who did it, because an authorization ended by nobody "
         "is the one thing this record must never read as"
+    )
+    assert (after_withdrawal["spent"]["Rounds"], after_withdrawal["spent"]["Tokens"]) == (
+        2,
+        400000,
+    ), (
+        "the read says what the loop has spent, counted rounds and charged tokens "
+        "alike, because an agent deciding whether to go on has no other way to see it"
+    )
+    assert while_running["exhausted_by"] is None
+    assert (run_out["status"], run_out["exhausted_by"]) == ("Running", "Tokens"), (
+        "running out is worked out rather than recorded, so the pursuit still reads "
+        "Running and the read is what names the dimension that ran out"
     )
     assert [item["dataset_id"] for item in produced["items"]] == [dataset_id]
     assert gaps["items"] == [], (
