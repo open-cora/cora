@@ -94,7 +94,9 @@ def _read() -> dict[str, str]:
     return {
         key.value: words[value.id]
         for key, value in zip(table.keys, table.values, strict=True)
-        if isinstance(key, ast.Constant) and isinstance(value, ast.Name)
+        if isinstance(key, ast.Constant)
+        and isinstance(key.value, str)
+        and isinstance(value, ast.Name)
     }
 
 
