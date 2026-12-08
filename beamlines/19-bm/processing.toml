@@ -83,50 +83,53 @@
 "max-read-threads" = 8
 "max-write-threads" = 16
 
-# ## A batch job over a whole folder, as a deployment would add one
+# ## mosaic-batch: the mosaic job, sized and pointed by the step
 #
 # The tomocupy setup above reconstructs one data file on one node. The
 # mosaic job 19-BM runs at the computing facility is a batch program: it
 # reads every scan in an experiment's data folder, stitches and
-# reconstructs them on some fifty nodes, and writes under that
-# experiment's analysis folder. The conductor's batch job profile submits
-# such a job through the facility's IRI API, and a deployment adding it
-# writes three things, none of which this file seeds.
+# reconstructs them across many nodes, and writes under that experiment's
+# analysis folder. The conductor's batch job profile submits it through
+# the facility's IRI API, against the alcf-iri place the unit names.
 #
-# A compute place, in the conductor's unit, naming the folder the data
-# sits in on the compute host:
+# Which program, how large and where its log sits change with every
+# experiment, and they are answered by the person running it while the
+# run is under way. So this setup fixes none of them: a step overrides
+# script and done-marker, and nodes and walltime when it needs other than
+# the defaults, and the keeper holds each override with the step it
+# came with, so the record says exactly what every job ran. The bounds
+# are the guard in place of a review of each path: script is a .pbs file
+# under the job folder of the person who writes these programs, no path
+# segment may begin with a dot, so none can climb out of it, and the size
+# stays within the unit's ceilings of 32 nodes and an hour.
 #
-#     CORA_IRI_PLACES=alcf-iri=/eagle/APS_IRI/imaging/19BM
+# The default script names no file on purpose. A step that forgets to
+# override it is a job that fails at the compute host within seconds of
+# starting, rather than one that reprocesses some earlier experiment.
 #
-# The allocation, in the same unit: the project and the queue, which a
-# step may not name, and the most nodes and walltime a setup may ask for. The API's base and
-# the compute resource's id go there too, and are not written here.
+# The program is resumable and is submitted again until the last line of
+# its own log says done. done-marker names that log, relative to the
+# step's output folder or as an absolute path under the project, and a job
+# that exits 0 before the log says done fails with a reason beginning
+# "unfinished". A program whose output folder is the step's output folder
+# can leave the default, logs/job.out, as it is.
 #
-# A setup, here, naming the program by its absolute path on the compute
-# host in script, and the job's size in nodes and walltime (seconds),
-# which the unit caps. The mosaic program takes no arguments and sets its
-# folders at its top. It is resumable and is submitted again until the
-# last line of its own log says done, so done-marker names that log and a
-# job that exits 0 before it says done fails with a reason beginning
-# "unfinished". A [bounds.marmoset-levels] table can hold script to the
-# one allowed value, so no override can point a run at another program.
-#
-#     [config.marmoset-levels]
-#     "script" = "/eagle/APS_IRI/<code>/run_levels.pbs"
-#     "nodes" = 32
-#     "walltime" = 3600
-#     "done-marker" = "/eagle/APS_IRI/<experiment>/analysis/<out>/logs/job.out"
-#
-#     [bounds.marmoset-levels]
-#     "script" = { enum = ["/eagle/APS_IRI/<code>/run_levels.pbs"] }
-#     "nodes" = { minimum = 1, maximum = 54 }
-#
-# A step then names config = "marmoset-levels", at = "alcf-iri", an input
-# such as "2026-12/<experiment>/data/" and an output such as
-# "2026-12/<experiment>/analysis/levels/". The marker sits under each
-# experiment's own output, so a step overrides done-marker with its own.
-# It is left commented out until a conductor runs the profile, because
-# seeding a setup nothing can run would let a plan name it.
+# A step then names config = "mosaic-batch", at = "alcf-iri", the
+# experiment's data folder as its input, such as
+# "2026-11/2026-11-Nikitin-1026094/data/", the program's output folder as
+# its output, and its overrides.
+
+[config.mosaic-batch]
+"script" = "/eagle/APS_IRI/vnikitin/name-the-program-in-the-step.pbs"
+"nodes" = 32
+"walltime" = 3600
+"done-marker" = "logs/job.out"
+
+[bounds.mosaic-batch]
+"script" = { pattern = "^/eagle/APS_IRI/vnikitin(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+[.]pbs$" }
+"nodes" = { minimum = 1, maximum = 32 }
+"walltime" = { minimum = 60, maximum = 3600, unit = { system = "udunits", code = "s", label = "seconds" } }
+"done-marker" = { pattern = "^(/eagle/APS_IRI(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+|[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)$" }
 
 # ## iri-smoke: a batch job that proves the path and spends one node
 #
