@@ -57,15 +57,18 @@ supports very little, and the only way to notice is to see it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thinker.case import assemble
 from thinker.conclusions import Propose
 
 if TYPE_CHECKING:
-    from thinker.case import Case, Question
+    from collections.abc import Callable
+
+    from thinker.case import Case, Question, Reading
     from thinker.conclusions import Conclusion
+    from thinker.pursuit import Pursuit
     from thinker.seams import Advising, Concluding, Observing
 
 
@@ -110,8 +113,19 @@ def think(
 
     The boundary is counted from the case rather than taken from anywhere
     else, so what the record says was seen is what the inference was shown.
+    It counts the question's own execution only, and the earlier rounds'
+    cases the pursuit carries do not enter it: they are history the
+    conclusion may lean on, not the execution it is about.
+
+    A question put by one of a pursuit's rounds is answered with that
+    pursuit on its case, read beside the execution and joined on after,
+    so whatever concludes sees what the loop allows and what it has
+    already tried.
     """
     case = assemble(observing.read(question.execution_id), objective=question.objective)
+    pursuit = observing.pursuit(question.inquiry_id)
+    if pursuit is not None:
+        case = replace(case, pursuit=_recalled(pursuit, observing.read))
     conclusion = concluding.conclude(case)
 
     proposal_id = advising.propose(conclusion.runs) if isinstance(conclusion, Propose) else None
@@ -122,6 +136,29 @@ def think(
         conclusion=conclusion,
         proposal_id=proposal_id,
         inquiry_id=question.inquiry_id,
+    )
+
+
+def _recalled(pursuit: Pursuit, read: Callable[[str], Reading]) -> Pursuit:
+    """The pursuit with the case of every execution its earlier rounds observed.
+
+    Each is read and assembled the way the question's own execution is,
+    with no objective, because an objective belongs to a question and these
+    are the executions earlier questions were about. One reading per
+    earlier round, so the cost of a thinking grows with how far its
+    pursuit has got, which its budget of rounds bounds.
+
+    Handed the one verb it calls rather than the seam, so it holds nothing
+    it must never use.
+    """
+    return replace(
+        pursuit,
+        rounds=tuple(
+            replace(turn, observed=assemble(read(turn.execution_id)))
+            if turn.outcome is not None
+            else turn
+            for turn in pursuit.rounds
+        ),
     )
 
 

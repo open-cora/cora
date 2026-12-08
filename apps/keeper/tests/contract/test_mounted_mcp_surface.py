@@ -1217,6 +1217,10 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
         # authorized to dispatch work here.
         authorized_here = _call(client, live, "list_pursuits", beamline="2-bm", status="Running")
 
+        # The thinker's question: which loop put the question it is answering.
+        asked_by = _call(client, live, "list_pursuits", inquiry_id=again["inquiry_id"])
+        asked_by_nobody = _call(client, live, "list_pursuits", inquiry_id=str(uuid4()))
+
         # The half of the budget nothing here can measure. A thinker charges
         # what it spent, and the answer is where the budget now stands.
         charged = _call(
@@ -1452,6 +1456,13 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
     assert [item["pursuit_id"] for item in authorized_here["items"]] == [pursuit_id], (
         "narrowing by beamline and status is the question an operator asks, and "
         "the answer has to be the loops that may run there rather than all of them"
+    )
+    assert [item["pursuit_id"] for item in asked_by["items"]] == [pursuit_id], (
+        "a question a round put finds the pursuit that put it, since an inquiry "
+        "cannot name its pursuit itself"
+    )
+    assert asked_by_nobody["items"] == [], (
+        "a question no round put finds no pursuit, rather than the newest one"
     )
     assert while_running["status"] == "Running"
     assert while_running["budget"] == {"Rounds": 8, "Tokens": 400000}, (

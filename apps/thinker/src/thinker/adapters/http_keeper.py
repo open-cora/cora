@@ -4,13 +4,15 @@ Every call here goes out. The keeper holds no registry of thinkers and
 dials nothing, so what this reads and what it writes leave through the same
 surface every other client uses.
 
-## Seven verbs over ten routes
+## Eight verbs over twelve routes
 
     take      GET  /inquiries?status=Open&limit=1&wait=
     read      GET  /executions/{execution_id}
               GET  /procedures/{procedure_id}
               GET  /setups/{setup_id}?revision=
               GET  /datasets?step_id=
+    pursuit   GET  /pursuits?inquiry_id=&limit=1
+              GET  /pursuits/{pursuit_id}
     ask       POST /inquiries
     read_inquiry GET  /inquiries/{inquiry_id}
     claim     POST /inquiries/{inquiry_id}/claim
@@ -43,6 +45,15 @@ execution's own row for that step names the composed step it came from,
 so the datasets go back keyed by the composed step, like an outcome. That
 is the record's own correspondence read off one row, and nothing is
 inferred to make it.
+
+## Why a pursuit found by its question is checked against it
+
+A pursuit is found by the question one of its rounds put, and a keeper
+that predates that filter ignores it and answers with the newest pursuit
+in the facility instead. Read as found, that would hand a thinker some
+other loop's grants and history, with nothing anywhere to say so. So the
+pursuit read back must hold a round that put the question, and one that
+does not is refused as a keeper that cannot answer the question asked.
 
 ## Why every proposal goes to the plan route
 
@@ -123,6 +134,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, runtime_checkable
 
 from thinker.case import Address, Dataset, Outcome, Question, Reading
 from thinker.conclusions import Abstain, Conclusion, Propose, Refer, Stop
+from thinker.pursuit import Pursuit, Round
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -247,6 +259,22 @@ class UnknownConclusionError(KeeperError):
         self.conclusion = conclusion
 
 
+class UnnarrowedPursuitError(KeeperError):
+    """The keeper answered a question's pursuit with one no round of which put it.
+
+    What a keeper that predates the inquiry filter does, because it ignores
+    a filter it does not know and lists the newest pursuit instead. Raised
+    rather than read as no pursuit, because the question may well have one
+    and this side cannot tell.
+    """
+
+    def __init__(self, inquiry_id: str, path: str) -> None:
+        super().__init__(
+            f"GET {path} was found for inquiry {inquiry_id} and none of its rounds put it, "
+            "so the keeper did not narrow the listing by the question"
+        )
+
+
 class RequestRefusedError(KeeperError):
     """The keeper answered, and the answer was no.
 
@@ -343,6 +371,36 @@ class HttpKeeper:
                 for step in walked
             },
             ended=str(execution["status"]) == ENDED,
+        )
+
+    def pursuit(self, inquiry_id: str) -> Pursuit | None:
+        """Find the pursuit whose round put the question, and read it whole.
+
+        Two requests, because the listing finds a pursuit and only the
+        single read carries its grants, its spending and its rounds. The
+        listing is narrowed by the question and asked for one row, and an
+        empty page is a question no pursuit put.
+        """
+        page = self._get("/pursuits", params={"inquiry_id": inquiry_id, "limit": "1"})
+        found: Sequence[Mapping[str, Any]] = page["items"]
+        if not found:
+            return None
+        path = f"/pursuits/{found[0]['pursuit_id']}"
+        pursuit: Mapping[str, Any] = self._get(path)
+        rounds = tuple(_round(turn) for turn in pursuit["rounds"])
+        if all(turn.inquiry_id != inquiry_id for turn in rounds):
+            raise UnnarrowedPursuitError(inquiry_id, path)
+        return Pursuit(
+            pursuit_id=str(pursuit["pursuit_id"]),
+            goal=str(pursuit["goal"]),
+            beamline=str(pursuit["beamline"]),
+            status=str(pursuit["status"]),
+            scopes=tuple(str(scope) for scope in pursuit["scopes"]),
+            places=tuple(str(place) for place in pursuit["places"]),
+            compute_places=tuple(str(place) for place in pursuit["compute_places"]),
+            budget={str(name): int(limit) for name, limit in pursuit["budget"].items()},
+            spent={str(name): int(used) for name, used in pursuit["spent"].items()},
+            rounds=rounds,
         )
 
     def take(self, wait: float) -> Question | None:
@@ -641,6 +699,17 @@ def _outcome(step: Mapping[str, Any]) -> Outcome | None:
     )
 
 
+def _round(turn: Mapping[str, Any]) -> Round:
+    """One round as the keeper lists it, with no case: `read` reads those."""
+    return Round(
+        index=int(turn["index"]),
+        execution_id=str(turn["execution_id"]),
+        inquiry_id=str(turn["inquiry_id"]),
+        outcome=_word(turn["outcome"]),
+        dispatched_id=_word(turn["dispatched_id"]),
+    )
+
+
 def _word(raw: object) -> str | None:
     """One of the keeper's words, or nothing where it wrote none."""
     return None if raw is None else str(raw)
@@ -654,4 +723,5 @@ __all__ = [
     "RequestRefusedError",
     "Response",
     "UnknownConclusionError",
+    "UnnarrowedPursuitError",
 ]

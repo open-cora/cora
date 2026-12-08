@@ -73,7 +73,11 @@ ON CONFLICT (pursuit_id) DO NOTHING
 
 _COUNT_SQL = f"""
 UPDATE {PROJECTION_NAME}
-SET round_count = GREATEST(round_count, $2)
+SET round_count = GREATEST(round_count, $2),
+    inquiry_ids = CASE
+        WHEN $3 = ANY(inquiry_ids) THEN inquiry_ids
+        ELSE array_append(inquiry_ids, $3)
+    END
 WHERE pursuit_id = $1
 """
 
@@ -178,7 +182,7 @@ class PursuitSummaryProjection:
         )
 
     async def _count(self, event: StoredEvent, conn: ConnectionLike) -> None:
-        """Raise the count to what this round's own number implies.
+        """Raise the count to what this round's own number implies, and keep its inquiry.
 
         `GREATEST` rather than assignment, and the index rather than an
         increment. The index makes a redelivered round write the number it
@@ -186,9 +190,18 @@ class PursuitSummaryProjection:
         earlier round leave a later one alone. Ordering says the second
         cannot happen, and the cost of surviving it anyway is one function
         call.
+
+        The inquiry is added only when it is not there already, for the
+        first of those two reasons: a redelivered round would otherwise
+        list its question twice.
         """
         payload: dict[str, Any] = event.payload
-        result = await conn.execute(_COUNT_SQL, event.stream_id, int(payload["round_index"]) + 1)
+        result = await conn.execute(
+            _COUNT_SQL,
+            event.stream_id,
+            int(payload["round_index"]) + 1,
+            UUID(payload["inquiry_id"]),
+        )
         self._warn_if_no_row(result, event, arm="count")
 
     async def _close(self, event: StoredEvent, conn: ConnectionLike) -> None:

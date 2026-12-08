@@ -1052,12 +1052,19 @@ class EventStorePursuitWriter:
         )
         await self._append(pursuit_id, event, "StartPursuit", at)
 
-    async def open_round(self, *, pursuit_id: UUID, round_index: int, at: datetime) -> None:
+    async def open_round(
+        self,
+        *,
+        pursuit_id: UUID,
+        round_index: int,
+        at: datetime,
+        inquiry_id: UUID | None = None,
+    ) -> None:
         event = PursuitRoundOpened(
             pursuit_id=pursuit_id,
             round_index=round_index,
             execution_id=uuid4(),
-            inquiry_id=uuid4(),
+            inquiry_id=inquiry_id or uuid4(),
             occurred_at=at,
         )
         await self._append(pursuit_id, event, "OpenPursuitRound", at)

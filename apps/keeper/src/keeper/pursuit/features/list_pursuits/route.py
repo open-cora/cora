@@ -1,7 +1,7 @@
 """HTTP door for listing pursuits.
 
-`GET /pursuits`, newest first, narrowed by status, by beamline, or by
-neither.
+`GET /pursuits`, newest first, narrowed by status, by beamline, by the
+question a round put, or by none of them.
 
 The beamline filter is the one this route exists for. A pursuit authorizes
 a machine to dispatch work at a beamline without asking again, so somebody
@@ -12,6 +12,10 @@ standing at that beamline needs to see exactly which loops may, and
 waiting for a person. Each row says which of the two answerable
 conclusions put it there, because one needs attention and the other needs
 data.
+
+`?inquiry_id=` is the thinker's: the page holds the one pursuit whose
+round put that question, or nothing when no round did. A question cannot
+name its pursuit itself, because Counsel knows nothing of Pursuit.
 
 The page carries a cursor rather than an offset, for the reason every list
 in this tree does: a pursuit starting between two pages would shift every
@@ -115,11 +119,21 @@ async def get_pursuits(
             description="Only pursuits authorized at this beamline, such as 2-bm.",
         ),
     ] = None,
+    inquiry_id: Annotated[
+        UUID | None,
+        Query(description="Only the pursuit one of whose rounds put this question."),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(description="From a previous page.")] = None,
 ) -> ListPursuitsResponse:
     page = await handler(
-        ListPursuits(status=pursuit_status, beamline=beamline, limit=limit, cursor=cursor),
+        ListPursuits(
+            status=pursuit_status,
+            beamline=beamline,
+            inquiry_id=inquiry_id,
+            limit=limit,
+            cursor=cursor,
+        ),
         principal_id=principal_id,
         correlation_id=cid,
         surface_id=surface_id,

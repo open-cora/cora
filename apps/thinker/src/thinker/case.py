@@ -113,6 +113,15 @@ that is safe there: both are built from one response, in one pass, with no
 second writer to drift against. Here they are two responses from two
 routes, which is the case that reasoning excludes.
 
+## Why a case may carry the pursuit that asked
+
+Because what to do next depends on what else was allowed and what was
+already tried, and neither is in an execution. A round of a pursuit puts
+the question, so the pursuit is read by the question and attached here,
+with the cases of what its earlier rounds observed. A question nobody's
+pursuit put has none, and its case reads exactly as it did before there
+were pursuits.
+
 ## Why the objective is here and is not read off the execution
 
 No execution record supplies it. A record says what happened and never what
@@ -133,6 +142,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from thinker.pursuit import Pursuit
 
 
 class MismatchedCaseError(ValueError):
@@ -338,6 +349,12 @@ class Case:
     outcome for every step has not necessarily been closed, and one that was
     closed early has outcomes for only some. Both are ordinary and they are
     different questions, so both are answerable here.
+
+    `pursuit` is the loop whose round put the question, with what it
+    allows and the cases of the executions its earlier rounds observed.
+    None when no pursuit asked, which is a question somebody put by hand.
+    `assemble` never sets it: it is read beside the execution rather than
+    out of it, and joined on after.
     """
 
     execution_id: str
@@ -345,6 +362,7 @@ class Case:
     steps: Sequence[Step]
     ended: bool
     objective: str | None = None
+    pursuit: Pursuit | None = None
 
     def unreached(self) -> Sequence[Step]:
         """The steps the record does not cover.

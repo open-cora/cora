@@ -56,8 +56,15 @@ class PursuitWriter(Protocol):
         """Write an authorization down."""
         ...
 
-    async def open_round(self, *, pursuit_id: UUID, round_index: int, at: datetime) -> None:
-        """Record that the loop turned."""
+    async def open_round(
+        self,
+        *,
+        pursuit_id: UUID,
+        round_index: int,
+        at: datetime,
+        inquiry_id: UUID | None = None,
+    ) -> None:
+        """Record that the loop turned, putting the question named or a new one."""
         ...
 
     async def close_round(
@@ -133,6 +140,7 @@ async def _only(lookup: PursuitSummaryLookup, **narrow: object) -> list[UUID]:
     page = await lookup.list_pursuits(
         status=narrow.get("status"),  # pyright: ignore[reportArgumentType]
         beamline=narrow.get("beamline"),  # pyright: ignore[reportArgumentType]
+        inquiry_id=narrow.get("inquiry_id"),  # pyright: ignore[reportArgumentType]
         limit=_PAGE,
         cursor=None,
     )
@@ -485,6 +493,44 @@ async def check_a_cursor_past_the_end_returns_an_empty_page(
     assert page.items == []
 
 
+async def check_the_inquiry_filter_finds_the_pursuit_whose_round_put_it(
+    lookup: PursuitSummaryLookup, writer: PursuitWriter
+) -> None:
+    asked, other = uuid4(), uuid4()
+    wanted = await _one_pursuit(writer, minute=0)
+    beside = await _one_pursuit(writer, minute=1)
+    await writer.open_round(pursuit_id=wanted, round_index=0, at=_EPOCH, inquiry_id=uuid4())
+    await writer.close_round(
+        pursuit_id=wanted, round_index=0, outcome=RoundOutcome.ADVANCED, at=_EPOCH
+    )
+    await writer.open_round(pursuit_id=wanted, round_index=1, at=_EPOCH, inquiry_id=asked)
+    await writer.open_round(pursuit_id=beside, round_index=0, at=_EPOCH, inquiry_id=other)
+
+    assert await _only(lookup, inquiry_id=asked) == [wanted]
+    assert await _only(lookup, inquiry_id=other) == [beside]
+
+
+async def check_an_inquiry_no_round_put_returns_an_empty_page(
+    lookup: PursuitSummaryLookup, writer: PursuitWriter
+) -> None:
+    pursuit_id = await _one_pursuit(writer, minute=0)
+    await writer.open_round(pursuit_id=pursuit_id, round_index=0, at=_EPOCH, inquiry_id=uuid4())
+
+    assert await _only(lookup, inquiry_id=uuid4()) == []
+
+
+async def check_the_inquiry_filter_narrows_with_the_others(
+    lookup: PursuitSummaryLookup, writer: PursuitWriter
+) -> None:
+    asked = uuid4()
+    pursuit_id = await _one_pursuit(writer, minute=0)
+    await writer.open_round(pursuit_id=pursuit_id, round_index=0, at=_EPOCH, inquiry_id=asked)
+
+    assert await _only(lookup, inquiry_id=asked, status=PursuitStatus.RUNNING) == [pursuit_id]
+    assert await _only(lookup, inquiry_id=asked, status=PursuitStatus.HELD) == []
+    assert await _only(lookup, inquiry_id=asked, beamline="7-bm") == []
+
+
 CHECKS: tuple[Check, ...] = (
     check_an_empty_read_model_returns_an_empty_page,
     check_a_new_pursuit_shows_with_its_author_goal_and_beamline,
@@ -502,6 +548,9 @@ CHECKS: tuple[Check, ...] = (
     check_the_beamline_filter_returns_only_that_beamlines_pursuits,
     check_the_two_filters_narrow_together,
     check_a_beamline_nothing_runs_at_returns_an_empty_page,
+    check_the_inquiry_filter_finds_the_pursuit_whose_round_put_it,
+    check_an_inquiry_no_round_put_returns_an_empty_page,
+    check_the_inquiry_filter_narrows_with_the_others,
     check_no_filter_returns_every_status,
     check_pursuits_come_back_newest_first,
     check_a_full_page_hands_back_a_cursor_that_continues_it,

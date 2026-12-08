@@ -64,6 +64,7 @@ def bind(deps: Kernel, summaries: PursuitSummaryLookup) -> Handler:
         return await summaries.list_pursuits(
             status=query.status,
             beamline=query.beamline,
+            inquiry_id=query.inquiry_id,
             limit=min(query.limit, MAX_PAGE_SIZE),
             cursor=query.cursor,
         )

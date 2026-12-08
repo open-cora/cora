@@ -60,8 +60,17 @@ class _DrainingPursuitWriter:
         )
         await self._drain()
 
-    async def open_round(self, *, pursuit_id: UUID, round_index: int, at: datetime) -> None:
-        await self._writer.open_round(pursuit_id=pursuit_id, round_index=round_index, at=at)
+    async def open_round(
+        self,
+        *,
+        pursuit_id: UUID,
+        round_index: int,
+        at: datetime,
+        inquiry_id: UUID | None = None,
+    ) -> None:
+        await self._writer.open_round(
+            pursuit_id=pursuit_id, round_index=round_index, at=at, inquiry_id=inquiry_id
+        )
         await self._drain()
 
     async def close_round(
@@ -178,6 +187,40 @@ async def test_replaying_the_whole_history_leaves_the_table_as_it_was(
     assert await lookup.list_pursuits(status=None, beamline=None, limit=10, cursor=None) == first
     assert first.items[0].status is PursuitStatus.RUNNING
     assert first.items[0].round_count == 2
+
+
+async def test_replaying_the_whole_history_lists_each_rounds_question_once(
+    db_pool: asyncpg.Pool,
+) -> None:
+    """The column the inquiry filter reads is appended to, not overwritten,
+    so it is the one write here that a second pass could double, and the
+    summary the replay above compares does not carry it.
+    """
+    writer = _DrainingPursuitWriter(db_pool)
+    pursuit_id, first, second = uuid4(), uuid4(), uuid4()
+    await writer.start(
+        pursuit_id=pursuit_id, actor_id=uuid4(), goal="find the edge", beamline="2-bm", at=_WHEN
+    )
+    await writer.open_round(pursuit_id=pursuit_id, round_index=0, at=_WHEN, inquiry_id=first)
+    await writer.close_round(
+        pursuit_id=pursuit_id, round_index=0, outcome=RoundOutcome.ADVANCED, at=_WHEN
+    )
+    await writer.open_round(pursuit_id=pursuit_id, round_index=1, at=_WHEN, inquiry_id=second)
+
+    async with db_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE projection_bookmarks SET last_transaction_id = '0'::xid8, "
+            "last_position = 0 WHERE name = $1",
+            PursuitSummaryProjection.name,
+        )
+    while await advance_subscriber_once(db_pool, PursuitSummaryProjection()):
+        pass
+
+    asked = await db_pool.fetchval(
+        f"SELECT inquiry_ids FROM {PursuitSummaryProjection.name} WHERE pursuit_id = $1",
+        pursuit_id,
+    )
+    assert asked == [first, second]
 
 
 async def test_a_close_arriving_before_its_genesis_does_not_wedge_the_projection(

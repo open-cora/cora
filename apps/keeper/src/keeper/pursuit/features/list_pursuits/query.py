@@ -4,8 +4,8 @@ The query a fold cannot answer. `GetPursuit` names the pursuit it wants;
 this one is asking which pursuit to name, and the only way to answer that
 from an event log is to have kept a summary of it as the events arrived.
 
-Four parameters and they are three different kinds of thing. Two filters
-say which pursuits. The limit says how many of them. The cursor says where
+Five parameters and they are three different kinds of thing. Three
+filters say which pursuits. The limit says how many of them. The cursor says where
 the last page stopped.
 
 Two filters where the sibling listings have one, and the extra is the
@@ -14,9 +14,15 @@ it is the authorization to run work there, so somebody standing at a
 beamline needs to enumerate exactly the loops that may, without paging
 through every other beamline in the facility. That is the same question
 the work intake asks of executions, one context along.
+
+The third is the inquiry, and it narrows to one pursuit or none. Whoever
+answers a question a round put needs the loop that put it, what it allows
+and what its earlier rounds did, and an inquiry cannot say: Counsel knows
+nothing of Pursuit, and the round that pairs the two lives here.
 """
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from keeper.pursuit.aggregates.pursuit import PursuitStatus
 
@@ -47,6 +53,7 @@ class ListPursuits:
 
     status: PursuitStatus | None = None
     beamline: str | None = None
+    inquiry_id: UUID | None = None
     limit: int = DEFAULT_PAGE_SIZE
     cursor: str | None = None
 

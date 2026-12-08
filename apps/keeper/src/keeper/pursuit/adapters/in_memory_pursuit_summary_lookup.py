@@ -40,6 +40,8 @@ stopping a loop is an event about the loop ending rather than about a
 round.
 """
 
+from uuid import UUID
+
 from keeper.infrastructure.adapters.in_memory_event_store import InMemoryEventStore
 from keeper.infrastructure.projection.cursor import decode_cursor, encode_cursor
 from keeper.pursuit.aggregates.pursuit.events import from_stored
@@ -69,15 +71,17 @@ class InMemoryPursuitSummaryLookup:
         *,
         status: PursuitStatus | None,
         beamline: str | None,
+        inquiry_id: UUID | None = None,
         limit: int,
         cursor: str | None,
     ) -> PursuitSummaryPage:
         """Return one page of pursuits, newest first."""
         summaries = [
             summary
-            for summary in await self._all_summaries()
+            for summary, asked in await self._all_summaries()
             if (status is None or summary.status is status)
             and (beamline is None or summary.beamline == beamline)
+            and (inquiry_id is None or inquiry_id in asked)
         ]
         summaries.sort(key=lambda summary: (summary.created_at, summary.pursuit_id), reverse=True)
 
@@ -95,9 +99,14 @@ class InMemoryPursuitSummaryLookup:
         )
         return PursuitSummaryPage(items=page, next_cursor=next_cursor)
 
-    async def _all_summaries(self) -> list[PursuitSummary]:
-        """Fold every pursuit stream into the row a projection would write."""
-        summaries: list[PursuitSummary] = []
+    async def _all_summaries(self) -> list[tuple[PursuitSummary, frozenset[UUID]]]:
+        """Fold every pursuit stream into the row a projection would write.
+
+        Each comes with the inquiries its rounds put, which the table holds
+        in a column the summary does not carry: they are there to find a
+        pursuit by, not to be read off one.
+        """
+        summaries: list[tuple[PursuitSummary, frozenset[UUID]]] = []
         for pursuit_id in self._event_store.stream_ids(PURSUIT_STREAM_TYPE):
             stored, _version = await self._event_store.load(PURSUIT_STREAM_TYPE, pursuit_id)
             pursuit = fold([from_stored(row) for row in stored])
@@ -108,16 +117,19 @@ class InMemoryPursuitSummaryLookup:
                 None,
             )
             summaries.append(
-                PursuitSummary(
-                    pursuit_id=pursuit.id,
-                    actor_id=pursuit.actor_id,
-                    goal=pursuit.goal.value,
-                    beamline=pursuit.beamline.value,
-                    status=pursuit.status,
-                    held_for=pursuit.held_for,
-                    round_count=len(pursuit.rounds),
-                    created_at=stored[0].occurred_at,
-                    stopped_at=stopped_at,
+                (
+                    PursuitSummary(
+                        pursuit_id=pursuit.id,
+                        actor_id=pursuit.actor_id,
+                        goal=pursuit.goal.value,
+                        beamline=pursuit.beamline.value,
+                        status=pursuit.status,
+                        held_for=pursuit.held_for,
+                        round_count=len(pursuit.rounds),
+                        created_at=stored[0].occurred_at,
+                        stopped_at=stopped_at,
+                    ),
+                    frozenset(turn.inquiry_id for turn in pursuit.rounds),
                 )
             )
         return summaries
