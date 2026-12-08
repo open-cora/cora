@@ -18,9 +18,9 @@ A parameter renamed on one side passes every check on both. The keeper
 accepts the step because it satisfies the schema, and the engine refuses
 it as naming no path at the far end of a dispatch rather than in a test.
 A default routine that differs from the operation's name is a conductor
-offered nothing, which reads as a quiet beamline. A place the register
-lists in a spelling no deployment can write is a move the keeper accepts
-and every conductor refuses.
+offered nothing, which reads as a quiet beamline. A place pattern in the
+register wider than the mover's admits a move the keeper accepts and every
+conductor refuses.
 
 ## Why the words are read rather than imported
 
@@ -32,7 +32,6 @@ transfer faults gives for the same choice.
 from __future__ import annotations
 
 import ast
-import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -110,22 +109,22 @@ def test_the_mover_answers_by_default_to_the_operations_own_name() -> None:
 
 def test_a_move_may_arrive_at_every_place_it_may_leave() -> None:
     properties = _schema()["properties"]
-    leaving = properties[_string(ADAPTER, "FROM")]["enum"]
-    arriving = properties[_string(ADAPTER, "TO")]["enum"]
+    leaving = properties[_string(ADAPTER, "FROM")]["pattern"]
+    arriving = properties[_string(ADAPTER, "TO")]["pattern"]
 
     assert leaving
-    assert sorted(leaving) == sorted(arriving)
+    assert leaving == arriving
 
 
-def test_every_place_the_register_lists_is_one_a_deployment_can_spell() -> None:
+def test_the_register_accepts_exactly_the_place_names_a_deployment_can_spell() -> None:
+    """Wider, the keeper accepts a move every conductor refuses; narrower, a place is unusable."""
     spelled = _assigned(ADAPTER, "_PLACE_NAME")
     assert isinstance(spelled, ast.Call) and spelled.args, "_PLACE_NAME is no longer re.compile"
     pattern = spelled.args[0]
     assert isinstance(pattern, ast.Constant) and isinstance(pattern.value, str)
-    places = _schema()["properties"][_string(ADAPTER, "FROM")]["enum"]
+    registered = _schema()["properties"][_string(ADAPTER, "FROM")]["pattern"]
 
-    unspellable = [place for place in places if not re.fullmatch(pattern.value, place)]
-    assert not unspellable, (
-        f"{REGISTER.relative_to(TREE)} lists {unspellable} as places, and the mover refuses "
-        "those spellings in a deployment's settings, so every move to them would be refused."
+    assert registered == f"^{pattern.value}$", (
+        f"{REGISTER.relative_to(TREE)} accepts places by {registered!r} and the mover spells "
+        f"them by {pattern.value!r}, so one of them accepts a name the other refuses."
     )

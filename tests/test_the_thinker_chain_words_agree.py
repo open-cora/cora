@@ -162,8 +162,8 @@ def test_the_places_the_plan_moves_between_are_ones_the_move_operation_accepts()
     properties = _declared(_word("MOVE"))["parameters_schema"]["properties"]
 
     for place in (_word("HOME"), _word("COMPUTE")):
-        assert place in properties[_word("FROM")]["enum"]
-        assert place in properties[_word("TO")]["enum"]
+        assert re.fullmatch(properties[_word("FROM")]["pattern"], place)
+        assert re.fullmatch(properties[_word("TO")]["pattern"], place)
 
 
 def test_the_plan_names_where_each_run_works_by_the_parameters_the_register_says_name_one() -> None:

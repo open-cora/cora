@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from descriptor import OperationEntry, OperationRegister
-from seed_operations import seed
+from seed_operations import idempotency_key, seed
 
 _ID = "01a219b1-ab97-7070-9ae0-a2476ebdebdc"
 _SCHEMA: dict[str, Any] = {"type": "object"}
@@ -185,3 +185,11 @@ def test_a_place_declaration_refused_to_a_beamline_token_is_left_for_the_adminis
 
     assert seed(client, _register(("move", False)), dry_run=False) == 0
     assert "not declared; that is the administrator's" in capsys.readouterr().out
+
+
+def test_an_idempotency_key_changes_when_the_schema_it_defines_does() -> None:
+    enumerated = {"properties": {"to": {"enum": ["19-bm", "alcf"]}}}
+    patterned = {"properties": {"to": {"pattern": "^[a-z0-9][a-z0-9-]*$"}}}
+
+    assert idempotency_key("move", enumerated) != idempotency_key("move", patterned)
+    assert idempotency_key("move", patterned) == idempotency_key("move", dict(patterned))

@@ -54,12 +54,17 @@ the keeper holds something else.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import sys
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -76,16 +81,24 @@ _KEY_NAMESPACE = uuid5(
 )
 """Namespace for the per-operation idempotency key.
 
-Derived from the name rather than minted per run, so a retry of an
+Derived from what is defined rather than minted per run, so a retry of an
 interrupted seeding asks for the operation it already asked for. Read
 `seed_devices.py` before relying on that for anything wider: the store
 expires a key, and the claim is scoped to the calling principal.
 """
 
 
-def idempotency_key(name: str) -> str:
-    """The key this script sends for one operation, stable across runs."""
-    return str(uuid5(_KEY_NAMESPACE, name))
+def idempotency_key(name: str, parameters_schema: Mapping[str, object]) -> str:
+    """The key this script sends for one operation, changing whenever its schema does.
+
+    A changed schema is a second definition of the name, made after the
+    first is retired. Keyed on the name alone, that definition would reuse
+    the first one's key with a different body, which the keeper refuses
+    while the key is still held.
+    """
+    schema = json.dumps(parameters_schema, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(schema.encode()).hexdigest()
+    return str(uuid5(_KEY_NAMESPACE, f"{name}/{digest}"))
 
 
 def _headers(principal_id: UUID, token: str | None) -> dict[str, str]:
@@ -107,7 +120,7 @@ def define(client: httpx.Client, entry: OperationEntry) -> UUID:
     response = client.post(
         "/operations",
         json={"name": entry.name, "parameters_schema": entry.parameters_schema},
-        headers={"Idempotency-Key": idempotency_key(entry.name)},
+        headers={"Idempotency-Key": idempotency_key(entry.name, entry.parameters_schema)},
     )
     response.raise_for_status()
     return UUID(response.json()["operation_id"])
