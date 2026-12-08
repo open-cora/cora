@@ -59,8 +59,10 @@ transfer = ["globus-sdk>=3,<5", "alcf-tokens>=0.4,<1"]
 # Separate from `transfer` because the two legs can be deployed apart: a
 # host that moves a beamline's files need not be the host that asks a
 # computing facility to read them, and the SDK below is the larger of the
-# two installs.
-compute = ["globus-compute-sdk>=4,<5"]
+# two installs. `globus-sdk` is named as well because the profile catches
+# that library's errors itself, which makes it a direct import rather than
+# something the compute SDK happens to bring along.
+compute = ["globus-compute-sdk>=4,<5", "globus-sdk>=3,<5"]
 
 # Pinned to the same ranges as apps/keeper and apps/reporter. Three projects
 # linting under three ruff versions is a drift source with no upside.

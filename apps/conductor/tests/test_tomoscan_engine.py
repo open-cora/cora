@@ -18,6 +18,7 @@ from conductor.adapters.tomoscan_engine import (
     EngineNotConfiguredError,
     EngineNotRunningError,
     PlacementRefusedError,
+    ScanCleanupFailedError,
     ScanDidNotFinishError,
     ScanDidNotStartError,
     SettingsRefusedError,
@@ -104,6 +105,7 @@ def engine_ready() -> None:
         ("ServerRunning", "Running"),
         ("RefuseToStart", 0),
         ("DropCitation", 0),
+        ("FailCleanup", 0),
         ("ReturnAtOnce", 0),
         ("KeeperExecutionId", " "),
         ("KeeperStepId", " "),
@@ -481,6 +483,13 @@ def test_an_engine_that_dropped_the_ids_is_refused_rather_than_reported_done() -
         engine().run(ROUTINE, {}, CITATION)
     assert refused.value.asked == CITATION
     assert refused.value.got is None
+
+
+def test_a_scan_whose_cleanup_failed_raises_rather_than_reported_done() -> None:
+    epics.caput(f"{_tomoscan_ioc.PREFIX}FailCleanup", 1, wait=True, timeout=10)
+    with pytest.raises(ScanCleanupFailedError) as refused:
+        engine().run(ROUTINE, {}, CITATION)
+    assert refused.value.routine == ROUTINE
 
 
 def test_a_prefix_nothing_answers_to_is_refused() -> None:

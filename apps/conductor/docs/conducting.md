@@ -79,6 +79,21 @@ the record shows the whole job and where it stopped:
                stopped here, and said so about the rest
 ```
 
+A broken step also says what broke it. When the failure happened at a far
+side that could say what sort it was, the kind is part of what the step says,
+and there are three, chosen by what can be done next rather than by what any
+service calls its faults:
+
+```
+   a place that could not take the work      another place might take it
+   input that is not there or not usable     look at the step that made it
+   access the deployment does not have       no plan grants a permission,
+                                             so this one needs a person
+```
+
+A failure that is none of these, or one the far side did not explain, says
+only that the work failed.
+
 ### One kind of step
 
 A step hands a named routine to whatever runs that routine. What the routine
@@ -107,6 +122,14 @@ carries the far side's own name for it.
 That stops the walk, for the reason a break does: every later step was written
 on the assumption that this one finished. What it is not is a failure. Nothing
 went wrong, and the work is still running.
+
+A question about the work that gets no answer, a dropped connection or a
+service returning an error, is not a failure either. The far side accepted the
+work and nothing says it stopped, so the question is asked again, waiting
+longer each time, and when the bound runs out the step is handed off as though
+the work were still going. Breaking the step instead would lose the far side's
+name for the work while the work went on, and whatever repaired the step would
+start it a second time.
 
 So the walk **parks** rather than ends. It reports the handed-off step, tells
 the record it parked, and leaves the steps after it unreported, because nothing
@@ -218,6 +241,13 @@ so that moving the server to another place cannot leave the list behind.
 whose data was corrupted can still come back reporting success, so a word here
 meaning it did what it meant to would be the overclaim that produces confident
 wrong data.
+
+**That an aborted scan is told from a finished one.** The scan server ends
+every scan the same way, and says the same words whether the scan finished,
+was aborted, lost its camera or would not overwrite a file. The one ending it
+tells apart is a scan whose own ending failed, and that step breaks. The rest
+read as done until the server says which, which is a change to the server and
+not to this program.
 
 **That the hardware stops when the walk stops.** A driver was killed mid-move
 once and the motor travelled to its target with nothing alive that had asked

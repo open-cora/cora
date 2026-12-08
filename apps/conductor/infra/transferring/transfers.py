@@ -41,16 +41,23 @@ It does not retry. A move the service refuses is reported as refused,
 and one still running when the bound expires is handed off, and both of
 those are decisions the engine seam already makes. Something here that
 tried again would be a second policy competing with the walk's.
+
+A question the service could not answer, a dropped connection or an
+error from the API, is raised as `NoAnswerError` and not as the SDK's
+own error, and asking again is the adapter's policy rather than one
+here. The message names the task and the type of error and not the SDK's
+text, which carries the service's addresses.
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from alcf_tokens.auth import get_service_authorizer
-from globus_sdk import TransferClient, TransferData
+from globus_sdk import GlobusError, TransferClient, TransferData
 
 from conductor.adapters.globus_move import (
     FAILED,
@@ -59,10 +66,16 @@ from conductor.adapters.globus_move import (
     Item,
     Places,
 )
-from conductor.seams import Said
+from conductor.seams import (
+    ACCESS_REFUSED,
+    INPUT_UNUSABLE,
+    PLACE_UNAVAILABLE,
+    NoAnswerError,
+    Said,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 
 MOVE_PLACES: Final = "CORA_MOVE_PLACES"
@@ -88,19 +101,19 @@ by guessing low: a handoff is an outcome rather than a failure.
 SERVICE: Final = "globus-transfer"
 """Which of the facility's stored tokens this asks for."""
 
-HOPELESS: Final = frozenset(
+HOPELESS: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "FILE_NOT_FOUND",
-        "PERMISSION_DENIED",
-        "NO_CREDENTIALS",
-        "EXPIRED_CREDENTIALS",
-        "AUTHENTICATION_FAILED",
-        "ENDPOINT_NOT_FOUND",
-        "QUOTA_EXCEEDED",
-        "SUBJECT_ALT_NAME_MISMATCH",
+        "FILE_NOT_FOUND": INPUT_UNUSABLE,
+        "PERMISSION_DENIED": ACCESS_REFUSED,
+        "NO_CREDENTIALS": ACCESS_REFUSED,
+        "EXPIRED_CREDENTIALS": ACCESS_REFUSED,
+        "AUTHENTICATION_FAILED": ACCESS_REFUSED,
+        "ENDPOINT_NOT_FOUND": PLACE_UNAVAILABLE,
+        "QUOTA_EXCEEDED": PLACE_UNAVAILABLE,
+        "SUBJECT_ALT_NAME_MISMATCH": PLACE_UNAVAILABLE,
     }
 )
-"""Faults that waiting will not cure, so the walk stops waiting.
+"""Faults that waiting will not cure, so the walk stops waiting, each with its kind.
 
 Transfer retries everything until the task's deadline, which is a day
 after it was asked for, and a missing file is retried exactly as
@@ -111,6 +124,14 @@ What is deliberately absent is as considered as what is here.
 CONNECTION_FAILED, ENDPOINT_TOO_BUSY and a paused endpoint are all
 states a transfer recovers from, and treating them as failures would
 turn a slow afternoon into a procedure that refused.
+
+Each is mapped to the kind of failure it is, which is what the next round
+of a plan can act on. A missing file is input that is not there, so the
+step that should have produced it is where to look. A refused permission
+or a credential that does not work is access, which no plan grants. A
+collection that does not exist, is full, or answers with a certificate
+for another name is a place that cannot take the data, though the fault
+does not say which end of the move it is.
 
 A task reported failed this way is still running at the service until
 its deadline. Nothing here cancels it, for the reason the adapter
@@ -170,16 +191,42 @@ class GlobusTransfers:
 
         Which faults are worth waiting through is service knowledge, so
         the list is here rather than in the adapter.
+
+        A task the service itself failed has no fault to read, because a
+        finished task's `nice_status` is blank. It names the event it
+        ended on in `fatal_error` instead, and that code is read through
+        the same table, so a code nobody has classified fails with no kind.
         """
-        task: Any = self.client.get_task(reference)
+        try:
+            task: Any = self.client.get_task(reference)
+        except GlobusError as unanswered:
+            raise NoAnswerError(
+                f"Transfer could not be asked about {reference}: {type(unanswered).__name__}"
+            ) from unanswered
         status = str(task["status"])
         fault = str(task.get("nice_status") or "")
 
-        if status in (SUCCEEDED, FAILED):
-            return Said(status, fault or str(task.get("nice_status_short_description") or ""))
+        if status == FAILED:
+            code = _fatal(task)
+            return Said(FAILED, code or _described(task, fault), HOPELESS.get(code, ""))
+        if status == SUCCEEDED:
+            return Said(status, _described(task, fault))
         if fault in HOPELESS:
-            return Said(FAILED, f"{fault} after {task.get('faults')} attempts")
+            return Said(FAILED, f"{fault} after {task.get('faults')} attempts", HOPELESS[fault])
         return Said(status, fault)
+
+
+def _fatal(task: Any) -> str:
+    """The code of the event a failed task ended on, or nothing if the service gave none."""
+    error = task.get("fatal_error")
+    if not isinstance(error, dict):
+        return ""
+    return str(error.get("code") or "")
+
+
+def _described(task: Any, fault: str) -> str:
+    """What a task says about itself beside its status, when it says anything."""
+    return fault or str(task.get("nice_status_short_description") or "")
 
 
 def mover() -> GlobusMove:
