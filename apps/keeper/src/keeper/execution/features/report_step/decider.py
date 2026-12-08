@@ -10,9 +10,12 @@ which covers slices emitting exactly one event.
 Pure. No awaits, no ports, no clock.
 """
 
+import re
 from datetime import datetime
 
 from keeper.execution.aggregates.execution import (
+    EXECUTION_STEP_CAUSE_MAX_LENGTH,
+    EXECUTION_STEP_CAUSE_PATTERN,
     Execution,
     ExecutionAlreadyEndedError,
     ExecutionNotFoundError,
@@ -69,6 +72,9 @@ gives.
 """
 
 
+_CLASS_NAME = re.compile(EXECUTION_STEP_CAUSE_PATTERN)
+
+
 def _supplied(command: ReportExecutionStep) -> frozenset[str]:
     """Which detail fields the caller actually filled in."""
     filled: set[str] = set()
@@ -77,6 +83,33 @@ def _supplied(command: ReportExecutionStep) -> frozenset[str]:
     if command.cause is not None:
         filled.add("cause")
     return frozenset(filled)
+
+
+def _refuse_more_than_a_class_name(cause: str) -> None:
+    """Refuse a cause carrying anything beyond the name of what was raised.
+
+    Made here and not in the aggregate, where every other bounded string
+    is checked twice: on the way in and again on the way out of the log.
+    The log holds breaks reported with their message before this check
+    existed, so a check on the way out would make each of their
+    executions unreadable. The state module gives the rule and what it
+    means for those rows.
+
+    `fullmatch` rather than `match`, because the pattern's `$` would
+    otherwise accept a name followed by a newline.
+    """
+    if len(cause) > EXECUTION_STEP_CAUSE_MAX_LENGTH:
+        msg = (
+            "A broken step's cause is the class name of what was raised, at most "
+            f"{EXECUTION_STEP_CAUSE_MAX_LENGTH} characters, and this one is {len(cause)}"
+        )
+        raise InvalidStepReportError(msg)
+    if _CLASS_NAME.fullmatch(cause) is None:
+        msg = (
+            "A broken step's cause is the class name of what was raised, matching "
+            f"{EXECUTION_STEP_CAUSE_PATTERN}, and never its message"
+        )
+        raise InvalidStepReportError(msg)
 
 
 def decide(
@@ -100,6 +133,9 @@ def decide(
         -> ExecutionStepAlreadyReportedError
       - The details must belong to the outcome reported, and the two
         outcomes that cannot be read without one must carry it
+        -> InvalidStepReportError
+      - A broken step's cause must be a class name and nothing more: a
+        bare identifier within the bound
         -> InvalidStepReportError
 
     A step reported handed off is terminal here, the way the other four
@@ -174,6 +210,7 @@ def decide(
             if command.cause is None:
                 msg = "A broken step must name what was raised"
                 raise InvalidStepReportError(msg)
+            _refuse_more_than_a_class_name(command.cause)
             return [
                 ExecutionStepBroken(
                     execution_id=command.execution_id,

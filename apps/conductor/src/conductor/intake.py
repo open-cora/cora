@@ -101,15 +101,18 @@ from __future__ import annotations
 
 import sys
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from conductor.claims import Ledger
 from conductor.conduct import Walk, conduct
+from conductor.outcomes import Broke
 from conductor.seams import Citation
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from conductor.outcomes import Outcome
     from conductor.seams import Assignment, Reporting, Running, Tasking
 
 DEFAULT_WAIT_SECONDS: Final = 30.0
@@ -195,7 +198,7 @@ def serve(
             note(f"{assignment.execution_id}: {_beginning(assignment)}")
             walk = _walk(
                 assignment,
-                reporting=reporting,
+                reporting=_SayingBreaks(reporting, execution_id=assignment.execution_id, note=note),
                 running=running,
                 book=book,
             )
@@ -205,6 +208,37 @@ def serve(
             pause(backoff)
 
     note(f"stopped asking for work at {beamline}")
+
+
+@dataclass(frozen=True, slots=True)
+class _SayingBreaks:
+    """Reporting that says a broken step's message before it reports the step.
+
+    The keeper is told the class name of what a seam raised and nothing
+    more, so the message has this log to go to or nowhere. Said before the
+    report rather than from the tally afterwards, because the tally exists
+    only once the walk returns, and a report that fails ends the walk first:
+    the message of the step that broke would go with it.
+    """
+
+    reporting: Reporting
+    execution_id: str
+    note: Callable[[str], None]
+
+    def step_ended(self, index: int, outcome: Outcome) -> None:
+        """Say what a broken step's seam raised, then report the step."""
+        if isinstance(outcome, Broke):
+            raised = f"{outcome.cause}: {outcome.message}"
+            self.note(f"{self.execution_id}: step {index} broke: {raised}")
+        self.reporting.step_ended(index, outcome)
+
+    def walk_ended(self) -> None:
+        """Pass the ending on."""
+        self.reporting.walk_ended()
+
+    def walk_parked(self) -> None:
+        """Pass the parking on."""
+        self.reporting.walk_parked()
 
 
 def _walk(

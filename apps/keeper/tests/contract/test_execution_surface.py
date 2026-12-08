@@ -323,6 +323,37 @@ def test_a_detail_belonging_to_another_outcome_is_a_bad_request(client: TestClie
     assert response.status_code == 400, response.text
 
 
+def test_a_cause_followed_by_its_message_is_a_bad_request_and_records_nothing(
+    client: TestClient,
+) -> None:
+    """The record holds the class name and the message stays with the driver,
+    so a report sending both is refused rather than trusted."""
+    with client:
+        execution_id = _a_dispatch(client, _a_procedure(client))
+        response = client.post(
+            f"/executions/{execution_id}/steps",
+            json={"index": 0, "outcome": "Broken", "cause": "TimeoutError: no reply from 2bmb:m1"},
+        )
+        step = client.get(f"/executions/{execution_id}").json()["steps"][0]
+
+    assert response.status_code == 400, response.text
+    assert "class name" in response.json()["detail"]
+    assert (step["outcome"], step["cause"]) == (None, None)
+
+
+def test_a_cause_naming_a_class_reads_back_as_the_name_sent(client: TestClient) -> None:
+    with client:
+        execution_id = _a_dispatch(client, _a_procedure(client))
+        response = client.post(
+            f"/executions/{execution_id}/steps",
+            json={"index": 0, "outcome": "Broken", "cause": "TimeoutError"},
+        )
+        step = client.get(f"/executions/{execution_id}").json()["steps"][0]
+
+    assert response.status_code == 204, response.text
+    assert (step["outcome"], step["cause"]) == ("Broken", "TimeoutError")
+
+
 def test_ending_an_execution_twice_is_a_conflict(client: TestClient) -> None:
     with client:
         execution_id = _a_dispatch(client, _a_procedure(client))

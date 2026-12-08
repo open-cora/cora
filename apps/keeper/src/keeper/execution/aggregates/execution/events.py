@@ -131,6 +131,11 @@ message. The state module gives the argument: a driver's message is free
 text of unknown provenance heading for a row nobody can edit, and the
 class name is what separates a motor that would not move from a typo in
 an adapter.
+
+The report refuses anything else, and the log still holds what it took
+before it did: breaks whose cause is the class name followed by its
+message. `from_stored` reads those back as written and the fold keeps
+them, so nothing reading a cause may take it for a name.
 """
 
 from dataclasses import dataclass
@@ -260,10 +265,12 @@ class ExecutionStepRefused:
 class ExecutionStepBroken:
     """A step's seam raised.
 
-    `cause` is the exception's class name and not its message. The
-    grammar is the naming rule rather than a preference: an event names
-    what happened in the past participle, and the driver's own word for
-    this outcome is the past tense of the same verb.
+    `cause` is the exception's class name and not its message. One
+    stored before the report was checked can carry both, and is read
+    back as it was written. The grammar is the naming rule rather than
+    a preference: an event names what happened in the past participle,
+    and the driver's own word for this outcome is the past tense of the
+    same verb.
     """
 
     execution_id: UUID

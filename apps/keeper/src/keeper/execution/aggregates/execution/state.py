@@ -94,6 +94,19 @@ person's name in it. The type separates a motor that would not move from
 a typo in an adapter, which is the distinction a reader actually needs,
 and the message stays in the logs of whatever was driving.
 
+The rule is held at the report rather than left to the driver. A cause
+that is not a bare identifier is refused, so a client that sends its
+message is told so at once instead of being taken at its word, which is
+how the record came to hold messages while nothing checked.
+
+Those rows stay as they were written, because nothing edits an event.
+So the fold reads a cause back without checking it, where it checks the
+name and the steps again on the way out of the log: a check there would
+make every execution holding one of them unreadable. A reader can
+therefore meet a cause that is a class name followed by its message, on a
+step that broke before the report was checked, and has to show it as
+text rather than treat it as a name.
+
 ## Why there is a status, when nothing else in this tree has one
 
 Every other aggregate here is free of transient states, because there is
@@ -203,6 +216,27 @@ which is worth its cost for tens of steps and is the wrong shape for a
 raster with thousands.
 """
 
+EXECUTION_STEP_CAUSE_PATTERN = "^[A-Za-z_][A-Za-z0-9_]*$"
+"""The shape a broken step's cause is held to: a bare identifier.
+
+Letters, digits and underscores, not starting with a digit, which is a
+class name with nothing qualifying it and nothing after it. ASCII only,
+although some languages let a class be named in other scripts: what this
+keeps out is text, and the narrower alphabet keeps out more of it.
+
+Not trimmed. A cause with a space at either end is refused rather than
+repaired, because the thing that sent it was not sending a class name.
+"""
+
+EXECUTION_STEP_CAUSE_MAX_LENGTH = 200
+"""How long a broken step's cause may be.
+
+The bound a procedure's name carries, because a cause is the same kind of
+thing: a name some other system minted, stored whole. An identifier has no
+length of its own, so without this a cause would be an unbounded row in a
+table nothing can edit, whatever its alphabet.
+"""
+
 
 class InvalidExecutionProcedureNameError(ValueError):
     """A procedure name was empty, whitespace-only, or over the length bound."""
@@ -237,10 +271,16 @@ class InvalidStepReportError(ValueError):
     """A step report carried a detail that does not belong to its outcome.
 
     Each outcome has exactly one shape: a done step may name the run it
-    opened, a broken step names what was raised, and a refused or skipped
-    step names nothing. A report carrying a cause alongside a done
-    outcome is a caller that has confused two of them, and dropping the
-    field quietly would lose whichever one was right.
+    opened, a broken step names the class of what was raised, and a
+    refused or skipped step names nothing. A report carrying a cause
+    alongside a done outcome is a caller that has confused two of them,
+    and dropping the field quietly would lose whichever one was right.
+
+    A cause that is more than a class name is refused here too, for the
+    reason the module docstring gives, and the message says what a cause
+    must be without quoting the one sent. The caller already holds that
+    text, and a refusal quoting it would carry it one hop further, into
+    whatever logs the refusal.
 
     A `ValueError` because it says the input was never well-formed,
     rather than that a rule about existing state was broken, which is
@@ -775,7 +815,8 @@ class ExecutionStep:
     is reported the run it caused may not be recorded anywhere yet.
 
     `cause` is an exception's class name, never its message. See the
-    module docstring.
+    module docstring, which also says why a step that broke before the
+    report was checked can hold both.
 
     `engine_state` is the other observer. Everything above it is what the
     driver saw; this is what the engine said about the run the step
@@ -892,6 +933,8 @@ __all__ = [
     "EXECUTION_BEAMLINE_MAX_LENGTH",
     "EXECUTION_MAX_STEPS",
     "EXECUTION_PROCEDURE_NAME_MAX_LENGTH",
+    "EXECUTION_STEP_CAUSE_MAX_LENGTH",
+    "EXECUTION_STEP_CAUSE_PATTERN",
     "EXECUTION_STEP_MAX_LENGTH",
     "DispatchedStep",
     "Execution",

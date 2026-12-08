@@ -419,7 +419,7 @@ A report that does not follow is a 409 and not a 400, and that correction was ma
 | `InvalidSetupSettingsError` | 400 | A setting the schema does not describe, a described setting with no value, or a value the schema refuses. Names the settings. |
 | `InvalidExecutionProcedureNameError` | 400 | The procedure's name falls outside what an execution stores. |
 | `InvalidExecutionStepsError` | 400 | The rendered step list is empty, too long, or holds a blank step. |
-| `InvalidStepReportError` | 400 | A step report carried a detail belonging to a different outcome, or a break named no cause. |
+| `InvalidStepReportError` | 400 | A step report carried a detail belonging to a different outcome, a break named no cause, or its cause was more than the class name of what was raised. |
 | `InvalidIdentifierError` | 400 | An external reference had an empty or over-long half. |
 | `UnauthorizedError` | 403 | The caller is known and not allowed. |
 | `OperationNotFoundError` | 404 | The id names no operation, whether the caller asked to read one or cited one in a procedure. |
@@ -686,6 +686,8 @@ Neither account waits for the other. A driver may report its call returning befo
 `Done` is the word most likely to be read as more than it is. A run whose data was corrupted can still report success, so the outcome says the call returned and nothing about whether the science worked. `Refused` is the only unambiguously good news in the set.
 
 An outcome carries at most one detail, and two of the five carry none. A done step may name the run it opened, a broken step names the class that was raised, and a handed-off step must name the work still running. A refused step names nothing, and a skipped step never could.
+
+A broken step's cause is the class name and never the message, because a message is free text of unknown origin heading for a row nobody can edit, and the field most likely to hold a path with a person's name in it. A report whose cause is anything but a bare identifier within the length bound is refused, so a client that sends its message learns so at once. Steps that broke before the report was checked keep what was sent, a class name followed by its message, because nothing edits an event. The fold reads those back unchecked, so a reader can meet one and should show it as text rather than take it for a name.
 
 Two outcomes share the reference field and need it under different rules. A done step may omit it, because a set opens no run and there is nothing left to ask about. A handed-off step may not, because the reference is the only way anything learns how the work ended: without one the record says something began somewhere and gives no way to find it.
 
