@@ -14,9 +14,13 @@
 # type is worked out from its value.
 #
 # tomocupy-19bm is the house settings 19-BM reconstructed with before it
-# processed by place, transcribed from the facility's own wrapper, where
-# they were measured rather than chosen. The rotation axis is that
-# wrapper's default and may not be any one dataset's.
+# processed by place, transcribed from the facility's own wrapper. The
+# wrapper was tuned on the monet data from 7-BM, so its physics are
+# placeholders and not 19-BM's: rotation-axis, pixel-size, energy,
+# propagation-distance and the paganin phase retrieval with its alpha
+# describe that detector and those optics. A reconstruction made with them
+# proves the chain runs, and is no judgement of a 19-BM dataset, until
+# somebody who knows the beamline replaces them.
 #
 # clear-folder is True because it is True there, and tomocupy empties its
 # output folder before writing when it is. A step names its own output
