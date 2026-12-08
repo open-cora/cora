@@ -48,7 +48,7 @@ import json
 import sys
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
@@ -66,6 +66,17 @@ BOUNDS = frozenset({"minimum", "maximum", "enum", "pattern", "unit"})
 A tree-tier check compares this with the subset the keeper enforces, so a
 keyword the keeper stops accepting stops being offered here.
 """
+
+UNIT_SYSTEMS = frozenset({"udunits", "ucum", "qudt", "iec61360", "ucefact"})
+"""The vocabularies a bound's unit may name, the keeper's allowlist copied.
+
+A unit is a table of `system`, `code` and an optional `label`, never a bare
+code, and the keeper refuses any other shape with a 400 that a dry run
+never sees, because a dry run sends no schema. A tree-tier check compares
+this with the keeper's own list.
+"""
+
+UNIT_KEYS = frozenset({"system", "code", "label"})
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 
@@ -103,9 +114,29 @@ def settings_schema(setup: str, settings: dict[str, Any], bounds: dict[str, Any]
             raise RegisterError(
                 f"{setup!r} bounds {name!r} with {refused}; a bound may use {sorted(BOUNDS)}"
             )
+        if "unit" in bound:
+            unit_annotation(setup, name, bound["unit"])
         described.update(bound)
         properties[name] = described
     return {"$schema": DRAFT, "type": "object", "properties": properties}
+
+
+def unit_annotation(setup: str, name: str, unit: object) -> None:
+    """Refuse a bound's unit in any shape the keeper would refuse it in."""
+    shown = f"{setup!r} bounds {name!r} with unit {unit!r}"
+    if not isinstance(unit, dict):
+        raise RegisterError(f"{shown}; a unit is a table of system, code and an optional label")
+    table = cast("dict[str, object]", unit)
+    extra = sorted(set(table) - UNIT_KEYS)
+    if extra:
+        raise RegisterError(f"{shown}; a unit holds only {sorted(UNIT_KEYS)}, not {extra}")
+    if table.get("system") not in UNIT_SYSTEMS:
+        raise RegisterError(f"{shown}; its system is one of {sorted(UNIT_SYSTEMS)}")
+    code = table.get("code")
+    if not isinstance(code, str) or not code:
+        raise RegisterError(f"{shown}; its code is a string that is not empty")
+    if not isinstance(table.get("label", ""), str):
+        raise RegisterError(f"{shown}; its label is a string")
 
 
 def load_register(path: Path) -> tuple[str, str, dict[str, tuple[dict[str, Any], dict[str, Any]]]]:

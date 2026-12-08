@@ -18,6 +18,7 @@ import httpx
 import pytest
 
 from seed_setups import (
+    OPERATIONS_BY_REGISTER,
     RegisterError,
     idempotency_key,
     load_register,
@@ -105,6 +106,30 @@ def test_a_bound_for_a_setting_the_setup_holds_no_value_for_is_refused() -> None
 def test_a_bound_using_a_keyword_the_keeper_refuses_is_refused() -> None:
     with pytest.raises(RegisterError, match="exclusiveMinimum"):
         settings_schema("tomo", {"NumAngles": 16}, {"NumAngles": {"exclusiveMinimum": 0}})
+
+
+@pytest.mark.parametrize(
+    ("unit", "refusal"),
+    [
+        ("s", "a unit is a table"),
+        ({"code": "s"}, "its system is one of"),
+        ({"system": "si", "code": "s"}, "its system is one of"),
+        ({"system": "udunits", "code": ""}, "its code is a string"),
+        ({"system": "udunits", "code": "s", "symbol": "s"}, "holds only"),
+        ({"system": "udunits", "code": "s", "label": 1}, "its label is a string"),
+    ],
+)
+def test_a_bound_whose_unit_the_keeper_would_refuse_is_refused(unit: object, refusal: str) -> None:
+    with pytest.raises(RegisterError, match=refusal):
+        settings_schema("tomo", {"walltime": 600}, {"walltime": {"maximum": 600, "unit": unit}})
+
+
+def test_every_register_here_loads_with_every_bound_in_a_shape_the_keeper_accepts() -> None:
+    registers = sorted(path for name in OPERATIONS_BY_REGISTER for path in TREE.glob(f"*/{name}"))
+
+    assert len(registers) == 2
+    for register in registers:
+        load_register(register)
 
 
 def test_a_register_names_its_operation_by_its_file_name(tmp_path: Path) -> None:
