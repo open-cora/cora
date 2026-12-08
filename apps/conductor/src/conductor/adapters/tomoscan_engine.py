@@ -120,6 +120,16 @@ exist has the old path put back and is refused, rather than leaving a scan
 to fail when it opens its file. A setup
 holding the file path is refused beside a placement, because the two would
 say different things about where the file goes.
+
+## The one failure the server's status tells apart
+
+TomoScan ends every scan through one method, and that method writes "Scan
+complete" whether the scan finished, was aborted, lost its camera or
+would not overwrite a file. Only when the ending itself raises does the
+status say anything else, `CLEANUP_FAILED`, and a run ending on that
+raises rather than filing a file whose ending did not run. Telling an
+aborted scan from a finished one would need the server to say which, and
+that is a change to TomoScan rather than to this module.
 """
 
 from __future__ import annotations
@@ -197,6 +207,15 @@ and this adapter reads them only to find out whether they were filled in.
 
 RUNNING_VALUE: Final = "Running"
 IDLE_VALUE: Final = "Done"
+
+CLEANUP_FAILED: Final = "Scan cleanup failed"
+"""What the status reads after a scan whose own ending raised.
+
+TomoScan writes it in one place: when ending the scan raised and its
+last-resort teardown ran instead. A station's ending is where the file it
+just closed gets what it was missing, the rotation angles at one of these
+beamlines, so the file the server names may lack them.
+"""
 
 SETUP_NAME: Final = "config"
 """The step parameter naming the setup whose settings this writes."""
@@ -290,6 +309,22 @@ class ScanDidNotFinishError(EngineError):
         super().__init__(
             f"{routine!r} was still running after {waited}s; it has not been "
             "stopped, and whether it finishes is now a question for the beamline"
+        )
+
+
+class ScanCleanupFailedError(EngineError):
+    """The scan ran and the server reported that ending it failed.
+
+    Not a scan that did not finish: the server let go of it. What it did
+    not do is end it the way it ends every other scan, so the file it
+    names is not filed as though it were whole.
+    """
+
+    def __init__(self, routine: str) -> None:
+        self.routine = routine
+        super().__init__(
+            f"{routine!r} ran and the server ended it reporting {CLEANUP_FAILED!r}, so the "
+            "file it names may lack what the end of a scan writes into it"
         )
 
 
@@ -547,6 +582,8 @@ class TomoscanEngine:
         recorded = self._read_citation()
         if recorded != cites:
             raise ReferenceNotCarriedError(routine=routine, asked=cites, got=recorded)
+        if self._text(SCAN_STATUS) == CLEANUP_FAILED:
+            raise ScanCleanupFailedError(routine)
 
         return Ran(
             cites=recorded,
@@ -908,6 +945,7 @@ __all__ = [
     "EngineNotRunningError",
     "ManyRoutinesError",
     "PlacementRefusedError",
+    "ScanCleanupFailedError",
     "ScanDidNotFinishError",
     "ScanDidNotStartError",
     "SettingsRefusedError",

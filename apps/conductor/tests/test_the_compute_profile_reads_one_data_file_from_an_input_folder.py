@@ -20,32 +20,22 @@ makes what tomocupy would have been handed something read, not inferred.
 
 from __future__ import annotations
 
-import ast
-import importlib.util
 import os
 import shlex
-import sys
 from dataclasses import dataclass
-from pathlib import Path
-from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from conductor.adapters.globus_process import FAILED
+from conductor.seams import INPUT_UNUSABLE
+from tests import _profiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
-PROFILE = Path(__file__).resolve().parents[1] / "infra" / "computing" / "reconstructions.py"
-
-STOOD_IN: dict[str, tuple[str, ...]] = {
-    "alcf_tokens": (),
-    "alcf_tokens.auth": ("ServiceName", "get_service_authorizer"),
-    "globus_compute_sdk": ("Client", "Executor"),
-    "globus_compute_sdk.serialize": ("AllCodeStrategies", "ComputeSerializer"),
-}
-"""Each module the profile imports from outside this package, with the names it takes."""
+PROFILE = _profiles.COMPUTE
 
 INSIDE = "/data"
 """Where the folder bound into the container appears inside it."""
@@ -54,39 +44,13 @@ INSIDE = "/data"
 @pytest.fixture
 def profile(monkeypatch: pytest.MonkeyPatch) -> Any:
     """The compute profile, loaded with the libraries it imports stood in for."""
-    for name, attributes in STOOD_IN.items():
-        stand_in = ModuleType(name)
-        for attribute in attributes:
-            setattr(stand_in, attribute, object())
-        monkeypatch.setitem(sys.modules, name, stand_in)
-    spec = importlib.util.spec_from_file_location("compute_profile_under_test", PROFILE)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, spec.name, module)
-    spec.loader.exec_module(module)
-    return module
+    return _profiles.load(PROFILE, _profiles.COMPUTE_IMPORTS, monkeypatch)
 
 
 @pytest.fixture
 def remote() -> Callable[..., dict[str, Any]]:
-    """`_reconstruct` rebuilt from its source alone, as the compute service rebuilds it.
-
-    Its annotations are left as text: they name a type the module imports,
-    and the body is what is under test.
-    """
-    text = PROFILE.read_text(encoding="utf-8")
-    found = [
-        node
-        for node in ast.parse(text).body
-        if isinstance(node, ast.FunctionDef) and node.name == "_reconstruct"
-    ]
-    assert len(found) == 1, "the compute profile no longer defines one _reconstruct"
-    source = ast.get_source_segment(text, found[0])
-    assert source is not None
-    namespace: dict[str, Any] = {}
-    exec(compile(f"from __future__ import annotations\n{source}", str(PROFILE), "exec"), namespace)
-    return namespace["_reconstruct"]
+    """`_reconstruct` rebuilt from its source alone, as the compute service rebuilds it."""
+    return _profiles.rebuilt(PROFILE, "_reconstruct")
 
 
 @pytest.fixture
@@ -256,3 +220,4 @@ def test_a_folder_refused_on_the_compute_node_reads_back_as_a_failure_saying_why
 
     assert said.state == FAILED
     assert said.detail.startswith("not run: the input folder holds no .h5 file")
+    assert said.kind == INPUT_UNUSABLE

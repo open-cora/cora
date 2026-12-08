@@ -67,7 +67,9 @@ SERVER_PORT = SIM_SERVER_PORT
 Taken from `conftest`, which is where the client's address list is
 built, so the two cannot disagree.
 """
-SWITCHES = frozenset({"RefuseToStart", "DropCitation", "ReturnAtOnce", "RefusePath", "DropPath"})
+SWITCHES = frozenset(
+    {"RefuseToStart", "DropCitation", "FailCleanup", "ReturnAtOnce", "RefusePath", "DropPath"}
+)
 """Records the double has for provoking failures, which the sim must not.
 
 Checked rather than assumed. A switch that reached the sim would be a

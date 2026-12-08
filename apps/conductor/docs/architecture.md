@@ -246,6 +246,29 @@ and the configuration refuses a list none of which holds the prefix: a list
 free to leave the prefix out would be a second setting to repoint, and
 forgetting it would let the drift through again, in either direction.
 
+### A failure's kind is a class, not a field
+
+What the record is sure to keep about a broken step is the class of the error
+that broke it, so a kind carried in a field of the error would be lost on the
+way. Each kind is therefore a
+class in `conductor.seams`, and `FAILURE_KINDS` maps the word a profile answers
+with to the class an adapter raises: `PlaceUnavailableError`,
+`InputUnusableError` and `AccessRefusedError`. A move and a process raise the
+same class for the same kind, so whatever decides the next step reads three
+names rather than one set per service.
+
+The words were chosen by what can be done next rather than by what any service
+calls its faults, and that is the cost: each profile maps its own service's
+answers onto three words, a mapping that is service knowledge and lives with
+the profile. A fault no profile has mapped carries no kind and reads as the
+work itself having failed, which is the honest reading of an answer nobody has
+classified.
+
+Asking again is decided beside it. A profile that could not get an answer
+about accepted work raises `NoAnswerError`, and the adapter asks again,
+doubling its wait up to a limit, until its bound runs out and the work is
+handed off by its reference. It repeats a question and never the work.
+
 ## What is deliberately not an object
 
 **A queue.** A step whose hardware something else holds is refused, and the
@@ -253,7 +276,9 @@ refusal names the holder. A caller told that can go and do something else,
 which is the better answer for the kind of caller this has.
 
 **A retry.** Nothing here decides that a failed step is worth another go. What
-failed and why goes on the record, and whatever reads the record decides.
+failed, why and of what kind goes on the record, and whatever reads the record
+decides. Asking a far side again about work it accepted submits nothing, so it
+is not a retry in this sense.
 
 **A durable ledger.** `Ledger` argues its own non-durability and the argument
 holds: one that survived a restart would claim to know something it does not,

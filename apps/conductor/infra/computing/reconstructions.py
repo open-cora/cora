@@ -81,6 +81,26 @@ none or several is refused before tomocupy starts, naming what it found,
 rather than left for tomocupy to fail on. A file input renders exactly the
 command it always did.
 
+## Why the place is asked whether it is up before anything is sent
+
+A run submitted to an endpoint that is not running is held by the service
+and gets no result while the endpoint is down, so it would wait out the
+whole bound and be handed off as if it were reconstructing. So `submit`
+asks the service first, and an endpoint it calls `OFFLINE`, or one it
+cannot say anything about, is refused as a place that is unavailable.
+Nothing has been submitted at that point, so trying another place loses
+nothing and cannot run the same reconstruction twice.
+
+## What kind of failure a refused run was
+
+The compute node refuses some runs before the command starts, and says
+what sort of refusal it was in words `conductor.seams.FAILURE_KINDS`
+knows. A container image or setup script missing on the node is a place
+that cannot run the work. An input folder that cannot be read, or holds
+no data file or several, is input that is not usable. An output folder
+that already holds files is neither, and neither is a command that ran
+and failed, so both fail with no kind.
+
 ## What this does not do
 
 It does not retry, and it does not cancel. A reconstruction the service
@@ -88,6 +108,9 @@ refuses is reported as refused and one still running when the bound
 expires is handed off, and both are decisions the engine seam already
 makes. It also does not batch: one step is one dataset is one task, so
 one step has one reference.
+
+A question the service could not answer is raised as `NoAnswerError` and
+not as the SDK's own error, and asking again is the adapter's policy.
 """
 
 from __future__ import annotations
@@ -103,6 +126,7 @@ from typing import TYPE_CHECKING, Any, Final
 from alcf_tokens.auth import ServiceName, get_service_authorizer
 from globus_compute_sdk import Client, Executor
 from globus_compute_sdk.serialize import AllCodeStrategies, ComputeSerializer
+from globus_sdk import GlobusError
 
 from conductor.adapters.globus_process import (
     FAILED,
@@ -112,6 +136,12 @@ from conductor.adapters.globus_process import (
     SettingsError,
     configurations_from,
     places_from,
+)
+from conductor.seams import (
+    INPUT_UNUSABLE,
+    PLACE_UNAVAILABLE,
+    NoAnswerError,
+    PlaceUnavailableError,
 )
 
 if TYPE_CHECKING:
@@ -168,6 +198,23 @@ CAPTURE_BYTES: Final = 20000
 
 TERMINAL: Final = {"success", "failed"}
 """The service's own words for work that has stopped."""
+
+OFFLINE: Final = "offline"
+"""The service's word for an endpoint that is not running.
+
+Its schema leaves an endpoint's status a free string and gives one
+example, "online", so this is the word it is expected to use for the
+other case rather than one read off a down endpoint here. Any word but
+this one is taken as a place worth trying, because refusing every word
+nobody has seen would turn a new status into an outage.
+"""
+
+NODE_KINDS: Final = frozenset({PLACE_UNAVAILABLE, INPUT_UNUSABLE})
+"""The kinds of refusal the compute node can name, which is two of the three.
+
+The node cannot tell an identity that may not act from anything else,
+because by the time it runs the service has already let the work in.
+"""
 
 DERIVED: Final = frozenset({"file-name", "out-path-name", "logs-home"})
 """The settings a run works out from its input and output, so no file or setup may hold them.
@@ -228,6 +275,10 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
     The command runs only once the folder holds one data file, and finds
     it in the variable the job names. A refusal before the command runs
     answers with no exit code, which is how this says nothing was run.
+
+    A refusal also says what kind it was when it is one, in the words
+    `conductor.seams` spells the kinds in. They are written out rather
+    than imported because the package is not installed where this runs.
     """
     import os
     import socket
@@ -237,10 +288,11 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
     started = time.time()
     command = job["command"]
 
-    def not_run(error: str) -> dict[str, Any]:
+    def not_run(error: str, kind: str = "") -> dict[str, Any]:
         return {
             "returncode": None,
             "error": error,
+            "kind": kind,
             "hostname": socket.getfqdn(),
             "stdout": "",
             "stderr": "",
@@ -250,7 +302,7 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
     for key, what in (("image", "container image"), ("setup_env", "env setup script")):
         where = job.get(key)
         if where and os.path.isabs(where) and not os.path.exists(where):
-            return not_run(f"{what} not found on the compute node: {where}")
+            return not_run(f"{what} not found on the compute node: {where}", "place-unavailable")
 
     environment = None
     given = job.get("input")
@@ -267,17 +319,22 @@ def _reconstruct(job: dict[str, Any], timeout: int | None = None) -> dict[str, A
                     and entry.is_file()
                 )
         except OSError as unreadable:
-            return not_run(f"the input folder cannot be read on the compute node: {unreadable}")
+            return not_run(
+                f"the input folder cannot be read on the compute node: {unreadable}",
+                "input-unusable",
+            )
         if not found:
             return not_run(
                 f"the input folder holds no {suffix} file directly inside it, and a run "
-                f"reads one: {folder}"
+                f"reads one: {folder}",
+                "input-unusable",
             )
         if len(found) > 1:
             named = ", ".join(found[:5]) + (f" and {len(found) - 5} more" if found[5:] else "")
             return not_run(
                 f"the input folder holds {len(found)} {suffix} files directly inside it, and "
-                f"a run reads one: {folder} holds {named}"
+                f"a run reads one: {folder} holds {named}",
+                "input-unusable",
             )
         environment = {**os.environ, given["variable"]: given["inside"] + found[0]}
 
@@ -346,6 +403,7 @@ class GlobusComputes:
         label: str | None,
         output_path: str,
     ) -> str:
+        self._up()
         executor = Executor(
             endpoint_id=self.endpoint,
             client=self.client,
@@ -380,14 +438,20 @@ class GlobusComputes:
         successful, so the returned mapping is what decides, not the
         status.
         """
-        task: Any = self.client.get_task(reference)
-        status = str(task.get("status") or "").lower()
-        if status not in TERMINAL:
-            return Said(status or "pending")
-        if status == "failed":
-            return Said(FAILED, str(task.get("exception") or "the service reported no reason"))
+        try:
+            task: Any = self.client.get_task(reference)
+            status = str(task.get("status") or "").lower()
+            if status not in TERMINAL:
+                return Said(status or "pending")
+            if status == "failed":
+                return Said(FAILED, str(task.get("exception") or "the service reported no reason"))
+            result: Any = self.client.get_result(reference)
+        except GlobusError as unanswered:
+            raise NoAnswerError(
+                f"the compute service could not be asked about {reference}: "
+                f"{type(unanswered).__name__}"
+            ) from unanswered
 
-        result: Any = self.client.get_result(reference)
         if not isinstance(result, dict):
             return Said(
                 FAILED,
@@ -397,7 +461,26 @@ class GlobusComputes:
         returncode = result.get("returncode")
         if returncode == 0:
             return Said(SUCCEEDED)
-        return Said(FAILED, _why(result))
+        return Said(FAILED, _why(result), _kind(result))
+
+    def _up(self) -> None:
+        """Refuse this place if the service says its endpoint is down or cannot say anything.
+
+        Asked before every submission, so a place that went down between
+        two steps is caught at the second.
+        """
+        try:
+            reported: Any = self.client.get_endpoint_status(self.endpoint)
+        except GlobusError as unanswered:
+            raise PlaceUnavailableError(
+                "the compute service could not say whether this place is up, so nothing was "
+                f"submitted to it: {type(unanswered).__name__}"
+            ) from unanswered
+        status = str(reported.get("status") or "").strip().lower()
+        if status == OFFLINE:
+            raise PlaceUnavailableError(
+                f"the compute service reports this place {OFFLINE}, so nothing was submitted to it"
+            )
 
     def _job(
         self,
@@ -523,6 +606,12 @@ def _why(result: Mapping[str, Any]) -> str:
     code = result.get("returncode")
     how = "not run" if code is None else f"exited {code}"
     return f"{how}: {said}".strip() if said else how
+
+
+def _kind(result: Mapping[str, Any]) -> str:
+    """The kind of refusal the compute node named, when it is one the node can name."""
+    kind = str(result.get("kind") or "")
+    return kind if kind in NODE_KINDS else ""
 
 
 def _configurations() -> Mapping[str, Mapping[str, object]]:

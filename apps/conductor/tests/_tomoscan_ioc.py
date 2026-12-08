@@ -149,11 +149,13 @@ class TomoscanIOC(PVGroup):
     ScanUUID = pvproperty(value="Unknown", dtype=ChannelType.STRING)
     """What the engine calls one run, in the sim's shape and for its reason."""
 
-    # Three switches with no counterpart in TomoScan, for reproducing the
-    # ways a real server disappoints an adapter. Racing a real scan to
-    # cause any of them would be a test that passes on a fast machine.
+    # Switches with no counterpart in TomoScan, for reproducing the ways a
+    # real server disappoints an adapter. Racing a real scan to cause any
+    # of them would be a test that passes on a fast machine. FailCleanup
+    # ends the scan the way TomoScan does when its own ending raised.
     RefuseToStart = pvproperty(value=0, dtype=ChannelType.LONG)
     DropCitation = pvproperty(value=0, dtype=ChannelType.LONG)
+    FailCleanup = pvproperty(value=0, dtype=ChannelType.LONG)
 
     # 2-BM's StartScan.RTYP reads `busy`, and a busy record holds a
     # client's completion callback until the record returns to zero. So
@@ -259,7 +261,8 @@ class TomoscanIOC(PVGroup):
                 if self.DropCitation.value:
                     await self.KeeperExecutionId.write("")
                     await self.KeeperStepId.write("")
-                await self.ScanStatus.write("Scan complete")
+                ended = "Scan cleanup failed" if self.FailCleanup.value else "Scan complete"
+                await self.ScanStatus.write(ended)
                 await self.StartScan.write(IDLE)
             finally:
                 self.driving = False

@@ -104,6 +104,18 @@ business cancelling it: a walk that stopped waiting is a fact about this
 process rather than about the work. The task id goes out as a handoff and
 the step ends there, and whatever watches the far side records how the
 run ended.
+
+A run the far side reports as failed raises, and when the deployment could
+say what sort of failure it was, a compute place that is down or cannot
+start the run, or an input that is not there or not one data file, the
+error is the one `conductor.seams.FAILURE_KINDS` names for that kind. A
+run that started and failed on its own carries no kind and raises as a
+refusal, because nothing about the next attempt is clearer for knowing it.
+
+A question about the run that gets no answer is a fact about the line to
+the far side and not about the run. It is asked again, waiting twice as
+long each time up to `UNANSWERED_WAIT_LIMIT`, and once the bound runs out
+the task id goes out as a handoff, as it would for a run still going.
 """
 
 from __future__ import annotations
@@ -115,7 +127,15 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Protocol, cast, runtime_checkable
 
-from conductor.seams import APPLIED_SETUP, Ran, RoutineNotRunHereError, Said, WorkHandedOffError
+from conductor.seams import (
+    APPLIED_SETUP,
+    FAILURE_KINDS,
+    NoAnswerError,
+    Ran,
+    RoutineNotRunHereError,
+    Said,
+    WorkHandedOffError,
+)
 
 if TYPE_CHECKING:
     from conductor.seams import Citation
@@ -149,6 +169,15 @@ compute library to be read or tested.
 
 LABEL_LIMIT: Final = 128
 """How long a label may be. A deployment attaches it to the work it submits."""
+
+UNANSWERED_WAIT_LIMIT: Final = 60.0
+"""The longest wait, in seconds, before asking again about a run that went unanswered.
+
+Each unanswered question doubles the wait before the next, from the poll
+interval up to this, and an answer puts it back to the poll interval. A
+minute is short enough that the bound, not the wait, decides when a walk
+gives up asking.
+"""
 
 
 class ComputeError(RuntimeError):
@@ -297,7 +326,7 @@ class GlobusProcess:
         if said is None:
             raise WorkHandedOffError(routine=routine, reference=reference)
         if said.state == FAILED:
-            raise ComputeRefusedError(routine, reference, said.state, said.detail)
+            raise _refused(routine, reference, said)
         return Ran(cites=cites, engine_reference=reference, said=said.state)
 
     def _settings_for(self, parameters: Mapping[str, object]) -> dict[str, object]:
@@ -443,15 +472,33 @@ def _within(path: object, parameter: str) -> tuple[str, bool]:
 
 
 def _settled(computes: Computing, reference: str, timeout: float, poll: float) -> Said | None:
-    """What the work stopped in, or nothing if the bound ran out."""
+    """What the work stopped in, or nothing if the bound ran out.
+
+    A question the far side did not answer counts as the work still going.
+    Each one doubles the wait before the next question, up to
+    `UNANSWERED_WAIT_LIMIT`, and an answer puts the wait back to the poll.
+    """
     deadline = time.monotonic() + timeout
+    wait = poll
     while True:
-        said = computes.state(reference)
-        if said.is_settled:
-            return said
+        try:
+            said = computes.state(reference)
+        except NoAnswerError:
+            wait = min(wait * 2, UNANSWERED_WAIT_LIMIT)
+        else:
+            if said.is_settled:
+                return said
+            wait = poll
         if time.monotonic() >= deadline:
             return None
-        time.sleep(poll)
+        time.sleep(wait)
+
+
+def _refused(routine: str, reference: str, said: Said) -> RuntimeError:
+    """The error a run the far side failed is raised as: its kind's when it named one."""
+    refusal = ComputeRefusedError(routine, reference, said.state, said.detail)
+    named = FAILURE_KINDS.get(said.kind)
+    return refusal if named is None else named(str(refusal))
 
 
 def _label(cites: Citation | None) -> str | None:

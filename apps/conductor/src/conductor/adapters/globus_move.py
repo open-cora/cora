@@ -66,7 +66,18 @@ about the work. So the task id goes out as a handoff and the step ends
 there.
 
 A transfer the service reports as failed is different and raises, because
-the far side has finished and said no.
+the far side has finished and said no. When it also said what sort of no,
+a place that cannot take the data, a source that is not there, or an
+identity that may not read or write it, the error raised is the one
+`conductor.seams.FAILURE_KINDS` names for that kind, so whatever reads the
+record next can tell a failure worth another place from one worth a
+person.
+
+A question about the transfer that gets no answer is neither. The service
+took the work and nothing says it stopped, so the question is asked again,
+waiting twice as long each time up to `UNANSWERED_WAIT_LIMIT`, until the
+bound runs out and the task id goes out as a handoff. Breaking the step on
+a dropped connection would lose the id while the data kept moving.
 """
 
 from __future__ import annotations
@@ -77,7 +88,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
-from conductor.seams import Ran, RoutineNotRunHereError, Said, WorkHandedOffError
+from conductor.seams import (
+    FAILURE_KINDS,
+    NoAnswerError,
+    Ran,
+    RoutineNotRunHereError,
+    Said,
+    WorkHandedOffError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -120,6 +138,15 @@ one vocabulary.
 
 LABEL_LIMIT: Final = 128
 """How long a label may be. Longer ones are refused by the service."""
+
+UNANSWERED_WAIT_LIMIT: Final = 60.0
+"""The longest wait, in seconds, before asking again about a transfer that went unanswered.
+
+Each unanswered question doubles the wait before the next, from the poll
+interval up to this, and an answer puts it back to the poll interval. A
+minute is short enough that the bound, not the wait, decides when a walk
+gives up asking.
+"""
 
 
 class TransferError(RuntimeError):
@@ -348,7 +375,7 @@ class GlobusMove:
         if said is None:
             raise WorkHandedOffError(routine=routine, reference=reference)
         if said.state == FAILED:
-            raise TransferRefusedError(routine, reference, said.state, said.detail)
+            raise _refused(routine, reference, said)
         return Ran(cites=cites, engine_reference=reference, said=said.state)
 
 
@@ -380,15 +407,33 @@ def _within(path: object) -> tuple[str, bool]:
 
 
 def _settled(transfers: Transferring, reference: str, timeout: float, poll: float) -> Said | None:
-    """What a transfer stopped in, or nothing if the bound ran out."""
+    """What a transfer stopped in, or nothing if the bound ran out.
+
+    A question the service did not answer counts as the transfer still
+    going. Each one doubles the wait before the next question, up to
+    `UNANSWERED_WAIT_LIMIT`, and an answer puts the wait back to the poll.
+    """
     deadline = time.monotonic() + timeout
+    wait = poll
     while True:
-        said = transfers.state(reference)
-        if said.is_settled:
-            return said
+        try:
+            said = transfers.state(reference)
+        except NoAnswerError:
+            wait = min(wait * 2, UNANSWERED_WAIT_LIMIT)
+        else:
+            if said.is_settled:
+                return said
+            wait = poll
         if time.monotonic() >= deadline:
             return None
-        time.sleep(poll)
+        time.sleep(wait)
+
+
+def _refused(routine: str, reference: str, said: Said) -> RuntimeError:
+    """The error a transfer the service failed is raised as: its kind's when it named one."""
+    refusal = TransferRefusedError(routine, reference, said.state, said.detail)
+    named = FAILURE_KINDS.get(said.kind)
+    return refusal if named is None else named(str(refusal))
 
 
 def _label(cites: Citation | None) -> str | None:

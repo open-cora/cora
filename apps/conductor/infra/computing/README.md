@@ -139,6 +139,34 @@ A run can outlast the bound a walk waits for, and then the step ends
 with a task id rather than with a result. That is a record of where the
 work went, not a failure, and resolving it later is the watcher's job.
 
+A question the service does not answer is treated the same way. The
+adapter asks again, waiting longer each time, and hands the run off by
+its task id once the bound runs out.
+
+## A place that is down
+
+Work submitted to an endpoint that is not running is held by the service
+and gets no result while the endpoint is down, so a step sent to one
+would wait out its bound and be handed off as if it were reconstructing.
+So every submission first asks the service for the endpoint's status. An
+endpoint reported `offline`, or one the service cannot say anything
+about, fails the step as a place that is unavailable, before anything is
+submitted, which is what lets a plan try another place without running
+the same reconstruction twice. Any other word lets the submission go
+ahead. The service's schema documents only `online`, so `offline` is the
+word it is expected to use for a stopped endpoint rather than one read
+off a stopped endpoint here.
+
+## What kind of failure a refused run was
+
+The compute node refuses some runs before tomocupy starts, and says what
+kind of refusal it was. A container image or setup script missing on
+the node is a place that cannot run the work. An input folder that
+cannot be read, or holds no data file or several, is input that is not
+usable. An output folder that already holds files is neither, and
+neither is a command that ran and exited non-zero, so both fail with no
+kind.
+
 ## What is not tested here
 
 The submission path. Everything in `conductor.adapters.globus_process`

@@ -69,7 +69,12 @@ of breakage this file cannot otherwise see.
 
 
 def _declared_set(module: Path) -> frozenset[str]:
-    """The string members of a module-level `NAME = frozenset({...})`."""
+    """The faults a module declares as `NAME`: a set's string members or a table's string keys.
+
+    A table because one side may also say what kind of failure each fault
+    is, which the other need not. What has to agree is which faults are
+    there, so the keys are compared and what they map to is not.
+    """
     tree = ast.parse(module.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if not isinstance(node, ast.AnnAssign | ast.Assign):
@@ -77,14 +82,22 @@ def _declared_set(module: Path) -> frozenset[str]:
         targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
         if not any(isinstance(t, ast.Name) and t.id == NAME for t in targets):
             continue
-        return frozenset(
-            element.value
-            for call in ast.walk(node)
-            if isinstance(call, ast.Set)
-            for element in call.elts
-            if isinstance(element, ast.Constant) and isinstance(element.value, str)
-        )
+        faults: set[str] = set()
+        for part in ast.walk(node):
+            if isinstance(part, ast.Set):
+                faults.update(_strings(part.elts))
+            elif isinstance(part, ast.Dict):
+                faults.update(_strings(part.keys))
+        return frozenset(faults)
     raise AssertionError(f"{module.relative_to(TREE)} no longer declares {NAME}")
+
+
+def _strings(nodes: list[ast.expr] | list[ast.expr | None]) -> set[str]:
+    return {
+        node.value
+        for node in nodes
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
 
 
 def test_both_projects_still_declare_the_set_this_rule_compares() -> None:

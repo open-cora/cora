@@ -105,6 +105,7 @@ and proximity is what the fifth seam mistook for a reason.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -160,6 +161,25 @@ one maps whatever it says onto these, which is what lets a walk ask
 whether work has finished without knowing who is doing it.
 """
 
+PLACE_UNAVAILABLE: Final = "place-unavailable"
+INPUT_UNUSABLE: Final = "input-unusable"
+ACCESS_REFUSED: Final = "access-refused"
+"""What kind of failure work that stopped as failed was, when a far side can tell.
+
+Three words, chosen by what can be done next rather than by what any
+service calls its faults. A place that could not take the work points at
+another place. Input that is not there, or not in a usable form, points
+back at the step that should have produced it. Access refused points at a
+person, because no plan grants a permission. A failure that is none of
+these, or one a service does not explain, carries no kind and reads as
+the work itself having failed.
+
+An adapter raises the matching error in `FAILURE_KINDS` rather than a
+refusal of its own, so the class name a walk reports is one vocabulary
+whichever service answered, and whatever decides what to do next reads
+three names rather than one set per service.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class Said:
@@ -184,14 +204,18 @@ class Said:
     says which happened.
 
     `state` is whether it has stopped and how, in the words above.
-    `detail` is why, and is empty when there is nothing to add. Which
-    of a service's many answers map to which belongs to the adapter
-    that speaks to it, because that is service knowledge, and this is
-    only the shape it has to answer in.
+    `detail` is why, and is empty when there is nothing to add. `kind`
+    is one of `PLACE_UNAVAILABLE`, `INPUT_UNUSABLE` and `ACCESS_REFUSED`
+    when the far side said what sort of failure it was, and empty for
+    work that succeeded or failed without saying. Which of a service's
+    many answers map to which belongs to the adapter that speaks to it,
+    because that is service knowledge, and this is only the shape it
+    has to answer in.
     """
 
     state: str
     detail: str = ""
+    kind: str = ""
 
     @property
     def is_settled(self) -> bool:
@@ -309,6 +333,59 @@ class WorkHandedOffError(RuntimeError):
             f"the run of {routine!r} was accepted as {reference} and had not "
             "finished when this conductor stopped waiting for it"
         )
+
+
+class NoAnswerError(RuntimeError):
+    """A far side that could not be asked about work it had already accepted.
+
+    Declared here so that a deployment's profile can say it and an adapter
+    can read it without either naming the other. A profile raises it when
+    the question failed on the way, a dropped connection or an error from
+    the service, and never for an answer it did not like.
+
+    It is not a failure of the work. The work was accepted and has a
+    reference, and a question that failed says nothing about whether it
+    stopped. So an adapter asks again, waiting longer each time, until its
+    bound runs out, and then hands the work off by its reference, which is
+    what it does with work still running. Breaking the step instead would
+    lose the reference while the work went on, and whatever repaired the
+    step would start the same work a second time.
+    """
+
+
+class PlaceUnavailableError(RuntimeError):
+    """The place a step named could not take the work: down, missing, misconfigured or full.
+
+    The error for `PLACE_UNAVAILABLE`. Raised before anything is submitted
+    when a service can say so up front, and once the work settles when that
+    is where it says so. Another place might take the same step.
+    """
+
+
+class InputUnusableError(RuntimeError):
+    """What a step was to read is not there, or not in a form the work can use.
+
+    The error for `INPUT_UNUSABLE`. The same step run again reads the same
+    input, so what can help is the step that should have produced it.
+    """
+
+
+class AccessRefusedError(RuntimeError):
+    """The identity a deployment acts as may not do what the step asks.
+
+    The error for `ACCESS_REFUSED`. No plan grants a permission, so this
+    is the kind that needs a person.
+    """
+
+
+FAILURE_KINDS: Final[Mapping[str, type[RuntimeError]]] = MappingProxyType(
+    {
+        PLACE_UNAVAILABLE: PlaceUnavailableError,
+        INPUT_UNUSABLE: InputUnusableError,
+        ACCESS_REFUSED: AccessRefusedError,
+    }
+)
+"""The error an adapter raises for each kind of failure a far side can name."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -483,9 +560,17 @@ class Tasking(Protocol):
 
 
 __all__ = [
+    "ACCESS_REFUSED",
     "APPLIED_SETUP",
+    "FAILURE_KINDS",
+    "INPUT_UNUSABLE",
+    "PLACE_UNAVAILABLE",
+    "AccessRefusedError",
     "Assignment",
     "Citation",
+    "InputUnusableError",
+    "NoAnswerError",
+    "PlaceUnavailableError",
     "Ran",
     "ReferenceNotCarriedError",
     "Reporting",

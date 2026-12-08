@@ -114,6 +114,21 @@ connection, a busy endpoint and a paused one are all states a transfer
 recovers from, and calling them failures would turn a slow afternoon
 into a procedure that refused.
 
+Each fault in the set also names its kind, which is what the next round
+of a plan acts on: a missing file is input that is not there, a refused
+permission or a credential that does not work is access, and a
+collection that does not exist, is full or answers with a certificate
+for another name is a place that cannot take the data. A task the
+service itself failed names the event it ended on in `fatal_error`, and
+that code is read through the same set, so a code nobody has classified
+fails with no kind.
+
+A question the service does not answer, a dropped connection or an error
+from the API, is not read as a failure at all. The adapter asks again,
+waiting longer each time, and hands the task off by its id once its
+bound runs out, so a network blip cannot lose a transfer that is still
+moving.
+
 **A task refused this way is still running at the service.** Nothing
 here cancels it, for the reason the adapter gives: a walk's verdict is
 a fact about this process rather than about the work. It stops at its
