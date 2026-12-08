@@ -182,7 +182,7 @@
 [bounds.iri-smoke]
 "script" = { enum = ["/eagle/APS_IRI/imaging/19BM/cora_test/iri_smoke/iri_smoke.sh"] }
 "nodes" = { minimum = 1, maximum = 1 }
-"walltime" = { minimum = 60, maximum = 600, unit = "s" }
+"walltime" = { minimum = 60, maximum = 600, unit = { system = "udunits", code = "s", label = "seconds" } }
 "done-marker" = { enum = ["smoke.log"] }
 "finish" = { pattern = "^[a-z]+$" }
 "exit-code" = { minimum = 0, maximum = 125 }
