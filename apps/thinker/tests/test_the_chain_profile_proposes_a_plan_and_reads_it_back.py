@@ -38,8 +38,8 @@ PROFILE = "chain:inference"
 EXECUTION = "01a0f82d-21ef-7050-b28f-5251a1e83f5b"
 """The execution the question is about, as an id in the shape the record writes them."""
 
-SCANNED = f"runs/{EXECUTION}/"
-PROCESSED = f"runs/{EXECUTION}_rec/"
+SCANNED = f"data/runs/{EXECUTION}/"
+PROCESSED = f"analysis/runs/{EXECUTION}_rec/"
 
 OPERATIONS: dict[str, list[dict[str, object]]] = {
     "collect": [
@@ -150,7 +150,7 @@ def test_the_shipped_profile_loads_by_the_dotted_path_a_deployment_writes() -> N
     assert _loaded() is not None
 
 
-def test_a_clean_execution_at_the_beamline_is_answered_with_collect_move_and_process() -> None:
+def test_a_clean_execution_at_the_beamline_is_answered_with_collect_move_process_and_back() -> None:
     said = _proposed(_loaded(), _case(_set(0)))
 
     assert said.runs == (
@@ -160,22 +160,44 @@ def test_a_clean_execution_at_the_beamline_is_answered_with_collect_move_and_pro
             "op-process",
             {"config": "tomocupy-19bm", "at": "alcf", "input": SCANNED, "output": PROCESSED},
         ),
+        Run("op-move", {"path": PROCESSED, "from": "alcf", "to": "19-bm"}),
     )
 
 
 def test_the_processing_reads_the_folder_the_scan_wrote_and_the_move_carried() -> None:
     """The one agreement between runs that nothing downstream can repair."""
-    collect, move, process = _proposed(_loaded(), _case(_set(0))).runs
+    collect, move, process, _back = _proposed(_loaded(), _case(_set(0))).runs
 
     assert collect.parameters["output"] == move.parameters["path"] == process.parameters["input"]
     assert move.parameters["to"] == process.parameters["at"]
+
+
+def test_the_move_back_carries_the_folder_the_processing_wrote_to_the_beamline() -> None:
+    """A move keeps a path at both ends, so the result is named at alcf as it is to be at home."""
+    _collect, move, process, back = _proposed(_loaded(), _case(_set(0))).runs
+
+    assert back.parameters["path"] == process.parameters["output"]
+    assert (back.parameters["from"], back.parameters["to"]) == (process.parameters["at"], "19-bm")
+    assert back.parameters["from"] == move.parameters["to"]
+
+
+def test_scans_and_results_land_in_the_folders_the_archive_keeps_them_in() -> None:
+    collect, _move, process, _back = _proposed(_loaded(), _case(_set(0))).runs
+
+    assert str(collect.parameters["output"]).startswith("data/")
+    assert str(process.parameters["output"]).startswith("analysis/")
 
 
 def test_a_plan_cites_the_active_operation_under_each_name_and_never_a_retired_one() -> None:
     """A run citing a retired operation is refused, so the plan would never be recorded."""
     said = _proposed(_loaded(), _case(_set(0)))
 
-    assert [run.operation_id for run in said.runs] == ["op-collect", "op-move", "op-process"]
+    assert [run.operation_id for run in said.runs] == [
+        "op-collect",
+        "op-move",
+        "op-process",
+        "op-move",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -283,7 +305,7 @@ def test_the_stop_says_custody_lists_the_output_the_process_named() -> None:
 
 def test_an_output_custody_has_not_listed_yet_is_reported_and_does_not_hold_the_stop() -> None:
     """Custody looks about once a minute, and the question is asked within moments."""
-    said = _loaded().conclude(_plan_ran(output=(_output("alcf:runs/somewhere-else/"),)))
+    said = _loaded().conclude(_plan_ran(output=(_output("alcf:analysis/runs/somewhere-else/"),)))
 
     assert isinstance(said, Stop)
     assert f"does not list its output at alcf:{PROCESSED} yet" in said.said
@@ -323,7 +345,7 @@ def test_the_profile_stops_on_the_execution_of_the_very_plan_it_proposed() -> No
     assert isinstance(thinking.conclude(walked), Stop)
 
 
-def test_the_plan_reaches_the_keeper_as_one_proposal_of_three_runs() -> None:
+def test_the_plan_reaches_the_keeper_as_one_proposal_of_four_runs() -> None:
     """Through the core's own loop, so the plan is shown to leave as it was concluded."""
     record = _record()
     record.answers = Reading(
@@ -344,6 +366,36 @@ def test_the_plan_reaches_the_keeper_as_one_proposal_of_three_runs() -> None:
     )
 
     assert [[run.operation_id for run in plan] for plan in record.proposed] == [
-        ["op-collect", "op-move", "op-process"]
+        ["op-collect", "op-move", "op-process", "op-move"]
     ]
     assert thought.proposal_id == record.proposal_id
+
+
+def _returned(path: str = PROCESSED, *, produced: tuple[Dataset, ...] = ()) -> Case:
+    """The plan's execution with the move back after the process."""
+    ran = _plan_ran(output=(_output(),))
+    back = _run(3, "op-move", {"path": path, "from": "alcf", "to": "19-bm"}, produced=produced)
+    return _case(*ran.steps, back)
+
+
+def test_an_execution_ending_on_the_move_back_of_the_processed_folder_ends_the_chain() -> None:
+    said = _loaded().conclude(_returned())
+
+    assert isinstance(said, Stop)
+    assert "the move back of what a process wrote" in said.said
+
+
+def test_the_stop_says_whether_custody_lists_the_copy_carried_home() -> None:
+    home = _output(f"19-bm:{PROCESSED}")
+
+    listed = _loaded().conclude(_returned(produced=(home,)))
+    unlisted = _loaded().conclude(_returned())
+
+    assert f"Custody lists the copy carried home at 19-bm:{PROCESSED}." in listed.said
+    assert f"does not list the copy carried home at 19-bm:{PROCESSED} yet" in unlisted.said
+
+
+def test_a_move_home_of_some_other_folder_after_a_process_does_not_end_the_chain() -> None:
+    said = _loaded().conclude(_returned("analysis/runs/somebody-elses/"))
+
+    assert isinstance(said, Propose)
