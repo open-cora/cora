@@ -23,9 +23,10 @@ thinker or on the work it dispatched.
 
 A pursuit that did not move is still reported, with what it is waiting
 on. A loop that has stalled reads the same from outside as one that is
-working, and two of the ways one stalls say nothing anywhere else: work it
-dispatched that never ends, and a pursuit nobody has opened a round for,
-which nothing here will open one for.
+working, and three of the ways one stalls are easy to miss anywhere else:
+work it dispatched that never ends, a pursuit nobody has opened a round
+for, which nothing here will open one for, and a pursuit that has run out
+of budget, which every listing still shows as running.
 
 Nothing is remembered between passes. A pursuit carries its own rounds
 now, so where the loop got to is read rather than recalled, which is what
@@ -36,7 +37,7 @@ refused the round the other already opened.
 ## Why one failure does not stop the loop
 
 A pursuit that refuses something is a pursuit, not a fault in the turner.
-Its budget may have run out between the listing and the open, a thinker
+Its budget may have run out between reading it and opening a round, a thinker
 may have answered in a way the record would not take, somebody may have
 withdrawn it mid-pass. None of those is a reason to stop turning the
 others, so each pursuit is attempted on its own and a refusal is logged
@@ -66,7 +67,16 @@ import httpx
 
 from conductor.adapters.http_turning import HttpTurning
 from conductor.config import ConfigError, TurnerConfig, load_turner
-from conductor.turning import Idled, Opened, Rejected, Settled, Waited, Watched, turn_once
+from conductor.turning import (
+    Idled,
+    Opened,
+    Rejected,
+    Settled,
+    Spent,
+    Waited,
+    Watched,
+    turn_once,
+)
 
 if TYPE_CHECKING:
     from conductor.turning import Turn, Turning
@@ -98,6 +108,11 @@ def _report(turn: Turn) -> None:
             _say(f"pursuit {pursuit} is waiting on execution {execution}, which it dispatched")
         case Idled(pursuit_id=pursuit):
             _say(f"pursuit {pursuit} has nothing to ask about until somebody opens a round")
+        case Spent(pursuit_id=pursuit, dimension=dimension):
+            _say(
+                f"pursuit {pursuit} has no {dimension} left, so nothing more will be asked; "
+                "it runs until somebody withdraws it"
+            )
         case Rejected(pursuit_id=pursuit, execution_id=execution):
             _say(f"pursuit {pursuit} was refused a round about {execution}")
 

@@ -163,6 +163,37 @@ def test_a_rounds_dispatch_is_read_off_the_pursuit_and_absent_where_it_dispatche
     )
 
 
+def test_the_dimension_a_pursuit_ran_out_of_is_read_off_its_detail() -> None:
+    keeper = ReadingKeeper(
+        pursuits=[{"pursuit_id": PURSUIT_ID}],
+        details={PURSUIT_ID: {"beamline": "19-bm", "rounds": [], "exhausted_by": "Tokens"}},
+    )
+    turning = HttpTurning(http=keeper, base_url=BASE_URL, token=TOKEN)
+
+    (pursuit,) = turning.pursuits()
+
+    assert pursuit.exhausted_by == "Tokens"
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        {"beamline": "19-bm", "rounds": [], "exhausted_by": None},
+        {"beamline": "19-bm", "rounds": []},
+    ],
+    ids=["named-none", "too-old-to-say"],
+)
+def test_a_pursuit_whose_detail_names_no_spent_dimension_reads_as_having_room(
+    detail: dict[str, Any],
+) -> None:
+    keeper = ReadingKeeper(pursuits=[{"pursuit_id": PURSUIT_ID}], details={PURSUIT_ID: detail})
+    turning = HttpTurning(http=keeper, base_url=BASE_URL, token=TOKEN)
+
+    (pursuit,) = turning.pursuits()
+
+    assert pursuit.exhausted_by is None
+
+
 @pytest.mark.parametrize(
     ("status", "ended"),
     [

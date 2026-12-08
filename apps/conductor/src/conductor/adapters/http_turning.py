@@ -22,6 +22,10 @@ are, so each running pursuit costs one more request. That is affordable
 because pursuits are few and long-lived, which is the opposite of how
 executions behave, and it is why the listing is right to leave them out.
 
+The same read says whether a budget has run out, as `exhausted_by`, which
+the listing does not carry. A keeper too old to send it reads as one whose
+pursuits all have room, and its refusals fall back to the conflict below.
+
 `ended` reads one execution rather than a listing, because a pass waits
 on exactly one, the execution its pursuit dispatched, and no listing is
 narrowed to one id. The read brings the execution's steps along, which
@@ -50,10 +54,11 @@ this returns nothing rather than raising. A driver that crashed between
 opening a round and hearing about it comes back, tries the same execution
 and is told no, which is the retry guard doing its job.
 
-A pursuit that has stopped, been held or spent a budget is refused with the
-same conflict, so it returns the same nothing. Which of these it was is
-said only in the refusal's prose, and nothing here reads prose. Any other
-refusal raises.
+A pursuit that has stopped or been held since it was read, or whose budget
+ran out in between, is refused with the same conflict, so it returns the
+same nothing. Which of these it was is said only in the refusal's prose,
+and nothing here reads prose. A pursuit already spent when it was read is
+never asked, because the read said so. Any other refusal raises.
 """
 
 from __future__ import annotations
@@ -213,6 +218,9 @@ class HttpTurning:
                     ),
                 )
                 for turn in detail.get("rounds", [])
+            ),
+            exhausted_by=(
+                None if detail.get("exhausted_by") is None else str(detail["exhausted_by"])
             ),
         )
 

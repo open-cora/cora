@@ -18,6 +18,7 @@ from conductor.turning import (
     Rejected,
     Round,
     Settled,
+    Spent,
     Waited,
     Watched,
     turn_once,
@@ -60,6 +61,10 @@ class _Record:
 
 def _pursuit(*rounds: Round) -> Pursuit:
     return Pursuit(pursuit_id="p1", rounds=rounds)
+
+
+def _spent(dimension: str, *rounds: Round) -> Pursuit:
+    return Pursuit(pursuit_id="p1", rounds=rounds, exhausted_by=dimension)
 
 
 def _advanced(index: int, observed: str, dispatched: str) -> Round:
@@ -220,3 +225,35 @@ def test_a_close_that_stops_the_pursuit_is_reported_with_its_outcome() -> None:
     turn = turn_once(record, _pursuit(waiting))
 
     assert turn == Settled(pursuit_id="p1", index=0, outcome="Completed", dispatched_id=None)
+
+
+def test_a_spent_pursuit_asks_nothing_and_names_the_dimension_that_ran_out() -> None:
+    """Its dispatch has ended, so a pursuit with room would open a round
+    here. The record would refuse it on every pass with the conflict a
+    lost race gets, and the two would read alike in a log."""
+    record = _Record(ended_executions=frozenset({"d1"}))
+
+    turn = turn_once(record, _spent("Tokens", _advanced(0, observed="seed", dispatched="d1")))
+
+    assert turn == Spent(pursuit_id="p1", dimension="Tokens")
+    assert record.opened == []
+    assert record.asked_ended_about == []
+
+
+def test_a_spent_pursuit_still_closes_a_round_whose_answer_landed() -> None:
+    record = _Record(answers=frozenset({"i0"}), closes_as=Closed(outcome="Stalled"))
+    waiting = Round(index=0, execution_id="seed", inquiry_id="i0")
+
+    turn = turn_once(record, _spent("WallSeconds", waiting))
+
+    assert turn == Settled(pursuit_id="p1", index=0, outcome="Stalled", dispatched_id=None)
+    assert record.closed == [("p1", 0)]
+
+
+def test_a_spent_pursuit_with_a_question_outstanding_waits_on_it() -> None:
+    record = _Record()
+    waiting = Round(index=0, execution_id="seed", inquiry_id="i0")
+
+    turn = turn_once(record, _spent("Rounds", waiting))
+
+    assert turn == Waited(pursuit_id="p1", inquiry_id="i0")
