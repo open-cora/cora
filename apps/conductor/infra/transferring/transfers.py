@@ -98,6 +98,36 @@ that a large one does not hold a claim for an afternoon. Nothing is lost
 by guessing low: a handoff is an outcome rather than a failure.
 """
 
+SYNC_LEVEL: Final = "checksum"
+"""How Transfer decides whether a file the destination already holds is sent again.
+
+By checksum, so a file there with the same contents is skipped and one
+whose contents differ is replaced. Unset, Transfer rewrites every file
+whatever is there, and a move re-dispatched for the same scan rewrites
+raw data a pipeline may be reading.
+
+The other three levels each fail in a way a raw data folder notices.
+Exists keeps whatever is there, so a partial copy left by a transfer
+that died is never repaired and a move reports success over it. Size
+calls two files of one length the same, which a configuration file
+edited in place can be. Mtime compares modification times, and this
+profile does not preserve them, so every copy is newer than its source
+and a changed source would never be sent.
+
+A checksum reads both ends of each file that already exists, and costs
+nothing for a file that does not. A replaced file and a file sent for
+the first time are both counted as transferred by the task, which is
+where to look for which it was: the reference the record carries is
+that task's id.
+
+Each file that is sent is also checksummed at both ends once it lands,
+and sent again if the two differ, which Transfer does only when asked:
+the first move at a beamline went out unasked and was not verified. It
+is a second read of every file, which for a raw scan of hundreds of
+gigabytes is real time, and it is paid because a corrupt copy in a raw
+data folder is read by a pipeline as data.
+"""
+
 SERVICE: Final = "globus-transfer"
 """Which of the facility's stored tokens this asks for."""
 
@@ -156,7 +186,9 @@ class GlobusTransfers:
 
     The two methods `Transferring` declares, and nothing else. Every item
     of one step goes out as a single task, so one step is one reference
-    and a watcher resolving it later has one thing to ask about.
+    and a watcher resolving it later has one thing to ask about. Every
+    task is sent at `SYNC_LEVEL`, which is how this keeps the promise
+    `Transferring` makes about a file the destination already holds.
     """
 
     client: TransferClient
@@ -169,7 +201,13 @@ class GlobusTransfers:
         items: Sequence[Item],
         label: str | None,
     ) -> str:
-        data = TransferData(source_endpoint=source, destination_endpoint=destination, label=label)
+        data = TransferData(
+            source_endpoint=source,
+            destination_endpoint=destination,
+            label=label,
+            sync_level=SYNC_LEVEL,
+            verify_checksum=True,
+        )
         for item in items:
             if item.recursive:
                 data.add_item(item.source_path, item.destination_path, recursive=True)

@@ -269,6 +269,29 @@ about accepted work raises `NoAnswerError`, and the adapter asks again,
 doubling its wait up to a limit, until its bound runs out and the work is
 handed off by its reference. It repeats a question and never the work.
 
+### A move sends no identical file again
+
+A move makes the destination hold what the source holds at one path. A file
+already there with the same contents is skipped, and one whose contents differ
+is replaced. A move re-dispatched for the same scan therefore writes nothing,
+which matters where the destination is a raw data folder that a pipeline is
+reading, and a partial copy left by a transfer that died is repaired rather
+than reported as arrived.
+
+The rule belongs to the engine and not to a step, a route or a place. A step
+able to ask for every file to be rewritten could rewrite raw data while reading
+like any other move, and no place wants an identical file sent twice. Because
+the path is the same at both ends, the source is the record of what belongs
+there, so a destination that differs is the copy that is wrong. The transfer
+seam states the rule as a promise its implementer keeps, and the Globus profile
+keeps it by submitting every task at the checksum sync level, and verifies
+each file it does send by checksum once it lands, which Transfer does only when
+asked.
+
+The cost is what the record can tell apart. A replaced file and a file sent for
+the first time are both counted as transferred by the task, so which it was is
+read from the task the step's reference names, not from the step.
+
 ## What is deliberately not an object
 
 **A queue.** A step whose hardware something else holds is refused, and the
