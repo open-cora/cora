@@ -147,6 +147,8 @@ def test_a_job_carries_the_deployments_allocation_and_the_setups_program(profile
         "CORA_INPUT_PATH": f"{PLACE}/2026-12/exp/data/",
         "CORA_OUTPUT_PATH": f"{PLACE}/2026-12/exp/analysis/levels/",
     }
+    assert spec["stdout_path"] == f"{PLACE}/2026-12/exp/analysis/levels/pbs.out"
+    assert spec["stderr_path"] == f"{PLACE}/2026-12/exp/analysis/levels/pbs.err"
     assert spec["executable"] == "/bin/bash"
     flag, command = spec["arguments"]
     assert flag == "-lc"
@@ -276,9 +278,20 @@ def test_a_keyless_submission_left_unanswered_is_not_asked_again_and_names_the_j
 def test_a_keyless_submission_the_facility_refuses_fails_as_refused(profile: Any) -> None:
     client = _Client(posts=[NO_KEY_STORE, _Answer(422, {"detail": "bad spec"})], gets=[UP])
 
-    with pytest.raises(ComputeError, match="refused the job: HTTP 422"):
+    with pytest.raises(ComputeError, match=r"HTTP 422 .*sent again without an idempotency key"):
         _submitted(profile, client)
     assert len(_keys(client)) == 2
+
+
+def test_a_keyed_submission_the_facility_refuses_does_not_claim_to_be_keyless(
+    profile: Any,
+) -> None:
+    client = _Client(posts=[_Answer(400, {"detail": "'stdout_path' is mandatory."})], gets=[UP])
+
+    with pytest.raises(ComputeError, match="HTTP 400") as refused:
+        _submitted(profile, client)
+    assert "without an idempotency key" not in str(refused.value)
+    assert len(_keys(client)) == 1
 
 
 @pytest.mark.parametrize(
