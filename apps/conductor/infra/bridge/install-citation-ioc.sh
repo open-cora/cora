@@ -208,28 +208,52 @@ systemctl --user is-active --quiet "${UNIT}" \
 # reaches, so an ambient environment answers no by construction. The
 # first run of this script refused here against a service that was up
 # and entirely correct.
+#
+# Loopback rather than this host's name, because a host need not resolve
+# its own name to an address it holds: one beamline host measured
+# resolving it to an IPv6 link-local address and, asked for IPv4, to
+# another machine's, while every other host resolved it correctly. The
+# server listens on every interface, so loopback asks the same question
+# without trusting this host's resolver.
 ours() {
     EPICS_CA_AUTO_ADDR_LIST=NO \
-    EPICS_CA_ADDR_LIST="${DEPLOY_HOST}:${SERVER_PORT}" \
+    EPICS_CA_ADDR_LIST="127.0.0.1:${SERVER_PORT}" \
     "${CAGET}" -w "$1" "$2" >/dev/null 2>&1
 }
 
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
     ours 3 "${PREFIX}KeeperExecutionId" && break
     [ "${attempt}" -lt 10 ] || die "the service is up and ${PREFIX}KeeperExecutionId
-    does not answer on ${DEPLOY_HOST}:${SERVER_PORT}, which is where this script
-    just configured it. Check 'systemctl --user status ${UNIT}' and ${LOG}."
+    does not answer on this host's port ${SERVER_PORT}, which is where this
+    script just configured it. Check 'systemctl --user status ${UNIT}' and ${LOG}."
     sleep 2
 done
 
 for suffix in KeeperExecutionId KeeperStepId; do
     ours 5 "${PREFIX}${suffix}" \
-        || die "${PREFIX}${suffix} does not answer on ${DEPLOY_HOST}:${SERVER_PORT}"
+        || die "${PREFIX}${suffix} does not answer on this host's port ${SERVER_PORT}"
 done
 
 say "serving     ${PREFIX}KeeperExecutionId and ${PREFIX}KeeperStepId"
 
 armed="$("${AFTER_BOOT}" arm cora-citation-ioc-after-boot "${UNIT}")"
 say "after boot  armed on ${DEPLOY_HOST}: ${armed}"
-say "done        add ${DEPLOY_HOST}:${SERVER_PORT} to the address list of every"
-say "            client that must reach them, which is the conductor and the reporter"
+# The name is the right advice only where it resolves here to an address
+# this host holds, and for the reason above that is not given. Where it
+# does not, the advice names this host's own addresses instead, because
+# a client copying a name its own resolver happens to get right still
+# leaves an address list that fails on this host.
+OWN_ADDRESSES="$(hostname -I 2>/dev/null || true)"
+NAMED="$(getent ahostsv4 "${DEPLOY_HOST}" 2>/dev/null | awk 'NR == 1 { print $1 }')"
+case " ${OWN_ADDRESSES} " in
+    *" ${NAMED} "*)
+        say "done        add ${DEPLOY_HOST}:${SERVER_PORT} to the address list of every"
+        say "            client that must reach them, which is the conductor and the reporter"
+        ;;
+    *)
+        say "done        add this host's address with :${SERVER_PORT} to the address list of"
+        say "            every client that must reach them, which is the conductor and the"
+        say "            reporter. Not ${DEPLOY_HOST}: here it resolves to ${NAMED:-nothing},"
+        say "            which this host does not hold. Its addresses: ${OWN_ADDRESSES:-unknown}"
+        ;;
+esac
