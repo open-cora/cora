@@ -219,11 +219,16 @@ confirmed = false
 # it is. The mover and the compute engine run in 19-BM's deployment,
 # because that is where the credential and the network egress are, so
 # these are 19-BM's rows. The dataset is 7-BM Monet data on
-# APS:DM:EBERLIGHT, which is the only collection this facility's token
-# can currently read: APS:DM:19BM answers ConsentRequired and the
-# consent is blocked by Data Management policy rather than by a missing
-# click. So this chain proves the mechanism and reconstructs somebody
-# else's sample.
+# APS:DM:EBERLIGHT, which was the only collection this facility's token
+# could read when they were written: APS:DM:19BM answered
+# ConsentRequired. So this chain proved the mechanism and reconstructed
+# somebody else's sample.
+#
+# The token reads APS:DM:19BM now, and the deployment's 19-bm place was
+# moved there, to one experiment's folder, so that a scan collected here
+# and the move that follows it name the same folder. A path at 19-bm
+# under the collection these rows read no longer resolves, which is why
+# the row that moved the file out is retired.
 #
 # ## Why a procedure per leg and not one with three steps
 #
@@ -258,8 +263,8 @@ confirmed = false
 # collections. Both are gone. It is now `move`: one engine holding every
 # place a deployment named and the routes between them, so a step names a
 # path and two places, and a round trip is two steps of one operation. The
-# rows that use it are at the end of this file, either side of the row
-# that processes.
+# row that uses it is at the end of this file, after the row that
+# processes.
 #
 # ## Confirming is what spends
 #
@@ -280,8 +285,14 @@ confirmed = false
 # to the computing facility" for its sibling. Both stay in the record,
 # which deletes nothing, and neither can run, because no conductor answers
 # to `transfer` any longer. "Send monet 0006 to the computing facility"
-# replaces the second; the first moved the truncated file and has no
+# replaced the second; the first moved the truncated file and has no
 # replacement.
+#
+# "Send monet 0006 to the computing facility" ran `move` from 19-bm and
+# named the file's path on APS:DM:EBERLIGHT. Once 19-bm was moved to
+# APS:DM:19BM that path named nothing, so the row could only fail, and it
+# is retired. Its copy is still at alcf, which is all the process row
+# below reads.
 #
 # Each was then reconstructed by a row running `reconstruct`, the
 # operation `process` replaced: "Reconstruct a dataset" and "Reconstruct
@@ -323,15 +334,22 @@ confirmed = false
 #
 # ## The chain
 #
-# This beamline's conductor holds the mover, with two places and one
-# route, 19-bm to alcf, and the processor, with alcf as its one place and
-# tomocupy-19bm, the configuration in processing.toml beside this file, as
-# its one configuration. 19-bm is rooted at the top of the collection the
-# data is published on, and alcf at the 19-BM area of the computing
-# facility's.
+# This beamline's conductor holds the mover, with two places and a route
+# each way between them, and the processor, with alcf as its one place
+# and tomocupy-19bm, the configuration in processing.toml beside this
+# file, as its one configuration. 19-bm is rooted at one experiment's
+# folder on APS:DM:19BM, and alcf at the 19-BM area of the computing
+# facility's collection.
 #
-# The first row lands the file under alcf at the path it had at 19-bm,
-# and the second reads it there. The second overrides nothing. Its
+# The experiment folder rather than its data folder, because the archive
+# keeps what a beamline collects in data/ and what is made from it in
+# analysis/, and one place can then hold both ends of a round trip: a
+# scan lands under data/ and its reconstruction comes home under
+# analysis/, each named by its path. A place for each would need `move`
+# defined again, because the keeper froze its list of places with it.
+#
+# The retired send row landed the file under alcf at the path it had at
+# 19-bm, and the process row reads it there. It overrides nothing. Its
 # rotation axis is the configuration's, which is the facility's own
 # wrapper's default, and rot_cen.json in the source directory suggests
 # centres are kept per file. A wrong centre blurs a volume rather than
@@ -344,21 +362,11 @@ confirmed = false
 # _rec, the suffix the facility gives its own reconstructions, and the
 # processor refuses an output folder that already holds anything.
 #
-# The first two rows are confirmed and the last is not. Nothing has a
-# route home yet: the only collection this facility's token reads is the
-# one the data came from, so no destination at 19-bm is verified as
-# writable, and a row whose route is missing would be refused by the
-# conductor at the first step rather than here.
-
-[[procedure]]
-name = "Send monet 0006 to the computing facility"
-confirmed = true
-
-  [[procedure.step]]
-  kind = "run"
-  operation = "move"
-  drives_no_device = true
-  parameters = { path = "Monet/7BM/2026-2/Monet_20260609-e300563/data/monet_61806_4_A_robpos1_Sample_middle_prop420_exp0p009_0006.h5", from = "19-bm", to = "alcf" }
+# The process row is confirmed and the last is not. A route home exists
+# now, and the experiment's analysis folder takes a write through its
+# collection, but the last row would bring a reconstruction of somebody
+# else's sample, about 33GB, into this experiment's analysis folder, so
+# it stays a draft.
 
 [[procedure]]
 name = "Process monet 0006 at the computing facility"
