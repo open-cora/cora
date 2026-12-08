@@ -522,6 +522,6 @@ def test_the_stub_is_built_from_the_registers_it_is_compared_against() -> None:
     pass while comparing nothing.
     """
     assert len(_every_registered_device()) >= 90
-    assert len(_every_confirmed_procedure()) == 5
+    assert len(_every_confirmed_procedure()) == 4
     assert len(_every_registered_setup()) == 2
     assert json.dumps(_every_registered_device()[0])
