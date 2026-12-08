@@ -176,7 +176,7 @@ def test_a_setup_the_keeper_lacks_is_defined_with_its_worked_out_schema() -> Non
     assert body["settings"] == _SETTINGS
     assert body["settings_schema"]["properties"]["binning"] == {"type": "integer"}
     assert posted.headers["Idempotency-Key"] == idempotency_key(
-        "19-bm", "process", "tomocupy-19bm", _SETTINGS
+        "19-bm", "process", "tomocupy-19bm", _SETTINGS, body["settings_schema"]
     )
 
 
@@ -218,8 +218,27 @@ def test_a_dry_run_writes_nothing_whatever_it_would_have_done() -> None:
 
 
 def test_an_idempotency_key_changes_when_what_it_defines_does() -> None:
-    first = idempotency_key("19-bm", "process", "tomocupy-19bm", _SETTINGS)
-    edited = idempotency_key("19-bm", "process", "tomocupy-19bm", {**_SETTINGS, "binning": 1})
+    schema = settings_schema("tomocupy-19bm", _SETTINGS, {})
+    first = idempotency_key("19-bm", "process", "tomocupy-19bm", _SETTINGS, schema)
+    edited = idempotency_key(
+        "19-bm", "process", "tomocupy-19bm", {**_SETTINGS, "binning": 1}, schema
+    )
 
-    assert first == idempotency_key("19-bm", "process", "tomocupy-19bm", dict(_SETTINGS))
+    assert first == idempotency_key(
+        "19-bm", "process", "tomocupy-19bm", dict(_SETTINGS), dict(schema)
+    )
     assert first != edited
+
+
+def test_an_idempotency_key_changes_when_only_a_bound_does() -> None:
+    settings = {"walltime": 600}
+    bare = settings_schema("iri-smoke", settings, {"walltime": {"maximum": 600}})
+    bounded = settings_schema(
+        "iri-smoke",
+        settings,
+        {"walltime": {"maximum": 600, "unit": {"system": "udunits", "code": "s"}}},
+    )
+
+    assert idempotency_key("19-bm", "process", "iri-smoke", settings, bare) != idempotency_key(
+        "19-bm", "process", "iri-smoke", settings, bounded
+    )
