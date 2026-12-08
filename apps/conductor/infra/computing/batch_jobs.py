@@ -39,7 +39,8 @@ those two, not measured against a running service:
   `unknown`, and the facility's examples use one id for Polaris both
   there and in the compute paths;
 - a submission may carry an `Idempotency-Key` header, and a retry with the
-  same key and body returns the first answer rather than a second job;
+  same key and body returns the first answer rather than a second job,
+  where the facility's deployment keeps the keys;
 - a job's state is one of `new`, `queued`, `held`, `active`, `completed`,
   `failed` and `canceled`, PSI/J's words;
 - the token is a bearer token the facility's token store hands out under
@@ -123,6 +124,14 @@ job here. The key closes both: every attempt carries the same one, so a
 second attempt that reaches a facility which already took the first is
 answered with the first job. After `SUBMIT_ATTEMPTS` the submission is
 refused, saying the job may have been taken and under which key.
+
+A facility may run the API without the store the keys need, and this one
+does: it answers any request carrying a key with `KEY_NOT_KEPT` and starts
+nothing. The submission is then sent once more without a key, and that
+one is not repeated, because nothing would stop a second request starting
+a second job. An unanswered keyless submission is refused, naming the job
+as the facility's queue shows it, so a person or an agent can look for it
+there before submitting again.
 
 ## What kind of failure a failed job was
 
@@ -219,6 +228,14 @@ RETRIED: Final = frozenset({409, 500, 502, 503, 504})
 
 A conflict is the facility still working on the same key, and the four
 others leave it unknown whether a job was started.
+"""
+
+KEY_NOT_KEPT: Final = 501
+"""The answer to a submission carrying a key from a facility that keeps none.
+
+Measured at this facility, whose deployment of the API was configured
+without the store the keys need and refuses any request carrying one. A
+refused request started nothing, so it is sent again once without its key.
 """
 
 REFUSED_ACCESS: Final = frozenset({401, 403})
@@ -363,12 +380,26 @@ class IriJobs:
     ) -> str:
         spec = self.spec(source_path, settings, label, output_path)
         self._up()
-        key = str(uuid.uuid4())
+        response = self._asked(spec, str(uuid.uuid4()))
+        if int(response.status_code) == KEY_NOT_KEPT:
+            response = self._asked(spec, None)
+        return self._taken(response)
+
+    def _asked(self, spec: dict[str, Any], key: str | None) -> Any:
+        """The facility's answer to a submission, asked again only under a key.
+
+        Without a key a second request could start a second job, so an
+        unanswered one is not repeated and the job's name is given instead,
+        for whoever looks at the facility's queue to find it by.
+        """
+        attempts = SUBMIT_ATTEMPTS if key else 1
         unanswered = "nothing was asked"
-        for attempt in range(SUBMIT_ATTEMPTS):
+        for attempt in range(attempts):
             if attempt:
                 self.pause(SUBMIT_BACKOFF_SECONDS * 2 ** (attempt - 1))
-            headers = {**self._authorized(), "Idempotency-Key": key}
+            headers = self._authorized()
+            if key:
+                headers = {**headers, "Idempotency-Key": key}
             try:
                 response = self.client.post(
                     f"{self.api}/compute/job/{self.resource}", json=spec, headers=headers
@@ -376,30 +407,38 @@ class IriJobs:
             except httpx.HTTPError as lost:
                 unanswered = type(lost).__name__
                 continue
-            status = int(response.status_code)
-            if status in RETRIED:
-                unanswered = f"HTTP {status}"
+            if int(response.status_code) in RETRIED:
+                unanswered = f"HTTP {response.status_code}"
                 continue
-            if status in REFUSED_ACCESS:
-                raise AccessRefusedError(
-                    f"the facility refused this account a job on {self.resource}: "
-                    f"HTTP {status} {_problem(response)}"
-                )
-            if status == UNKNOWN_RESOURCE:
-                raise PlaceUnavailableError(
-                    f"the facility does not know the resource {self.resource}, so nothing was "
-                    f"submitted: {_problem(response)}"
-                )
-            if status >= 400:
-                raise ComputeError(
-                    f"the facility refused the job: HTTP {status} {_problem(response)}"
-                )
-            return reference_of(self.resource, _job_id(response))
+            return response
+        if key:
+            raise ComputeError(
+                f"the facility did not answer a job submission after {attempts} attempts "
+                f"({unanswered}), so a job may have been taken without this knowing its id; "
+                f"every attempt carried the idempotency key {key}"
+            )
         raise ComputeError(
-            f"the facility did not answer a job submission after {SUBMIT_ATTEMPTS} attempts "
-            f"({unanswered}), so a job may have been taken without this knowing its id; "
-            f"every attempt carried the idempotency key {key}"
+            f"the facility did not answer a job submission ({unanswered}), and it keeps no "
+            "idempotency keys, so it was not asked again: a job may have been taken without "
+            f"this knowing its id, named {spec['name']!r} in the facility's queue"
         )
+
+    def _taken(self, response: Any) -> str:
+        """The job a submission's answer names, or the refusal it amounts to."""
+        status = int(response.status_code)
+        if status in REFUSED_ACCESS:
+            raise AccessRefusedError(
+                f"the facility refused this account a job on {self.resource}: "
+                f"HTTP {status} {_problem(response)}"
+            )
+        if status == UNKNOWN_RESOURCE:
+            raise PlaceUnavailableError(
+                f"the facility does not know the resource {self.resource}, so nothing was "
+                f"submitted: {_problem(response)}"
+            )
+        if status >= 400:
+            raise ComputeError(f"the facility refused the job: HTTP {status} {_problem(response)}")
+        return reference_of(self.resource, _job_id(response))
 
     def state(self, reference: str) -> Said:
         """What the facility says about the job, with a non-zero exit read as a failure."""

@@ -295,6 +295,15 @@ times under one idempotency key, so a request that did reach the facility
 is answered with its job rather than starting a second. After the third it
 fails, naming the key.
 
+That needs the facility to keep the keys, and its deployment of the API
+can be configured without the store they need. This facility's is: the
+first submission through it was answered 501, "no idempotency store is
+configured", and started nothing. A 501 to a submission carrying a key is
+therefore sent once more without one, and a keyless submission is never
+repeated, because a second request could start a second job. One that
+gets no answer fails, naming the job as the facility's queue shows it, so
+whoever reads the failure looks there before submitting again.
+
 ### What was read and what was measured
 
 The endpoints, the job specification, the job states and the idempotency
