@@ -177,9 +177,26 @@ measured against.
 
 **It does not ask the model whether the run went wrong.** The record holds
 two claims about how each step ended and `outcomes` already reads them, so
-that is a lookup, not a judgement. A broken step or a failed engine is
-referred before a prompt is built, which also means a gateway that is down
-or misconfigured cannot turn a failed run into a request for more of it.
+that is a lookup, not a judgement.
+
+**Nor whether a failure is worth trying again after.** It decides that the
+way the chain does, from the same kinds module and the same number of
+tries, so the two cannot treat one pursuit differently. A failure with no
+pursuit behind it, a cause that names no kind, refused access and a third
+failure of one kind are all referred before a prompt is built, so a
+gateway that is down or misconfigured cannot turn any of them into a
+request for more. Any other named kind inside a pursuit is asked about,
+and whatever comes back carries that kind as its grounds, chosen in code
+rather than taken from the model.
+
+**It shows the model the pursuit.** Its goal, the places and compute places
+it grants, its budget and what it has spent, and every earlier round with
+the steps that round observed. Each broken step is shown with the kind its
+cause names. The schema of every operation an execution here ran is shown,
+and an answer may propose a plan of several runs naming any of them; one
+naming an operation nothing here ran is not an answer. Whether a plan's
+places are ones the pursuit grants is the keeper's to check, and it checks
+when the round closes.
 
 **It shows the model what a run was given, not only what it asked for.** A
 run that names a setup asks for a name and perhaps an override, and went

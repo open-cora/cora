@@ -116,7 +116,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from kinds import ACCESS_REFUSED, INPUT_UNUSABLE, PLACE_UNAVAILABLE, kind_of
+from kinds import (
+    ACCESS_REFUSED,
+    INPUT_UNUSABLE,
+    OUT_OF_TRIES,
+    PLACE_UNAVAILABLE,
+    TRIES,
+    first_failure,
+    kind_of,
+    observed,
+    tries,
+)
 from outcomes import COMPLETED, DONE, HANDED_OFF, ended_badly, faulted
 from setups import CONFIG
 
@@ -167,17 +177,6 @@ PROCESSED: Final = "_rec"
 
 ACTIVE: Final = "Active"
 """The record's word for an operation a run may still cite."""
-
-TRIES: Final = 2
-"""How many times one pursuit tries an alternative for one kind of failure.
-
-The third failure of a kind refers the pursuit to a person with what each
-execution failed as, rather than spending more beam time or compute on a
-cause the alternatives have not cured.
-"""
-
-OUT_OF_TRIES: Final = "out-of-tries"
-"""The grounds an answer gives when that limit is what stopped it."""
 
 PLACE: Final = "place"
 """The scheme custody files an address at a place under, as place:path."""
@@ -275,11 +274,11 @@ class Chain:
                 ),
                 grounds=ACCESS_REFUSED,
             )
-        tries = _tries(case, kind)
-        if tries > TRIES:
+        tried = tries(case, kind)
+        if tried > TRIES:
             return Refer(
                 said=(
-                    f"Step {failed.index} failed as {kind} for the {_nth(tries)} time in "
+                    f"Step {failed.index} failed as {kind} for the {_nth(tried)} time in "
                     f"this pursuit, past the {TRIES} tries this profile makes for one "
                     f"kind. {_history(case)}"
                 ),
@@ -317,7 +316,7 @@ class Chain:
                 said=(
                     f"Step {failed.index} could not use what it was handed, so the scan "
                     f"is taken again at {BEAMLINE} into {scanned} and processed at "
-                    f"{place} into {processed}. This is try {tries} of {TRIES} for "
+                    f"{place} into {processed}. This is try {tried} of {TRIES} for "
                     f"{kind}."
                 ),
                 grounds=INPUT_UNUSABLE,
@@ -338,7 +337,7 @@ class Chain:
             said=(
                 f"Step {failed.index} found{_at(failed)} unavailable. The scan in "
                 f"{scanned} is processed at {place} instead, into {processed}, "
-                f"without scanning again. This is try {tries} of {TRIES} for {kind}."
+                f"without scanning again. This is try {tried} of {TRIES} for {kind}."
             ),
             grounds=PLACE_UNAVAILABLE,
         )
@@ -372,32 +371,11 @@ def _referred(case: Case, broken: Sequence[Step]) -> Refer:
     )
 
 
-def _observed(case: Case) -> list[Case]:
-    """Every execution the pursuit has observed, earliest first, this one last."""
-    pursuit = case.pursuit
-    earlier = [] if pursuit is None else [turn.observed for turn in pursuit.earlier()]
-    return [*(seen for seen in earlier if seen is not None), case]
-
-
-def _first_failure(seen: Case) -> Step | None:
-    """The step an execution's walk stopped on, if it stopped on one."""
-    return next((step for step in seen.steps if faulted(step)), None)
-
-
-def _tries(case: Case, kind: str) -> int:
-    """How many executions in this pursuit, this one included, failed first as this kind."""
-    return sum(
-        1
-        for seen in _observed(case)
-        if (failed := _first_failure(seen)) is not None and kind_of(failed) == kind
-    )
-
-
 def _failed_places(case: Case) -> set[str]:
     """Every place this pursuit has found unavailable, this execution included."""
     found: set[str] = set()
-    for seen in _observed(case):
-        failed = _first_failure(seen)
+    for seen in observed(case):
+        failed = first_failure(seen)
         if failed is not None and kind_of(failed) == PLACE_UNAVAILABLE:
             place = _place(failed)
             if place is not None:
@@ -477,8 +455,8 @@ def _history(case: Case) -> str:
     """What the pursuit's executions failed as, in order, for a person picking it up."""
     failures = [
         f"{seen.execution_id} {kind_of(failed) or 'unclassified'}{_at(failed)}"
-        for seen in _observed(case)
-        if (failed := _first_failure(seen)) is not None
+        for seen in observed(case)
+        if (failed := first_failure(seen)) is not None
     ]
     return "Failures so far: " + "; ".join(failures) + "."
 
