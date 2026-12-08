@@ -25,8 +25,8 @@ out: a transfer, a reconstruction, or a scan that outlasted its walk. It has
 to run where those services answer, and when it is down it catches up on its
 return. What it reports is also what lets a parked execution go on, so a
 beamline whose plans hand off work needs one. `WATCH` installs one, naming
-what it asks, space separated, from `globus-transfer`, `globus-compute` and
-`tomoscan`.
+what it asks, space separated, from `globus-transfer`, `globus-compute`,
+`tomoscan` and `iri`.
 
 They are one program and never one process. Both write the same account to
 the same keeper as the same principal, so they share a configuration file,
@@ -46,6 +46,13 @@ has to grant first. `PAUSE` is whole seconds between passes, sixty when
 unset. `SCAN_PREFIX` names the scan server a
 `tomoscan` poller must reach, which the installer checks and the service
 never reads, because each reference carries its own prefix.
+
+An `iri` poller reads the base of the facility's IRI API from `iri.env`
+beside the configuration, a line `CORA_IRI_API=<base>` with the version
+included, which the unit loads as an environment file. The address is a
+host at the facility, so it lives there rather than in anything tracked,
+and an install naming `iri` without that file, or without a stored `iri`
+token, is refused before anything is written.
 
 ## Instances, and why two hosts cannot share a name
 

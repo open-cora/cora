@@ -5,16 +5,19 @@
 service and imports nothing, so a deployment that processes data has to
 point that setting at something which does.
 
-One builder, and not the only possible one: a facility that processes
+Two builders, and not the only possible ones: a facility that processes
 data another way writes its own and points `PROFILE_PATH` and
 `run.profile` at that instead.
 
 | profile | reaches | what it is for |
 | --- | --- | --- |
-| `reconstructions:processor` | Globus Compute | processing an input into an output inside a named place, by a named configuration |
+| `reconstructions:processor` | Globus Compute | tomocupy on one node, over one data file, by a named configuration |
+| `batch_jobs:processor` | the facility's IRI API | a batch job the facility already runs, over a whole folder, on the nodes the unit pays for |
 
-It runs tomocupy, so a configuration here is a set of tomocupy settings.
-Another program is another profile against the same seam.
+The first runs tomocupy, so a configuration for it is a set of tomocupy
+settings. The second runs a program a setup names, and is described in
+its own section below. A conductor runs one engine per routine, so the
+two are alternatives on one conductor.
 
 ## Why it is here and not in the package
 
@@ -24,7 +27,7 @@ can. The adapter stays dependency free and this carries the dependency,
 which is the same split `../transferring/README.md` describes and the
 same one the thinker draws between its seam and `infra/thinking`.
 
-## What the unit has to set
+## What the unit has to set, for the tomocupy profile
 
 | variable | holds |
 | --- | --- |
@@ -179,3 +182,104 @@ remote function, rebuilt from its source the way the service rebuilds it
 and run against a folder on local disk. Keep the logic here thin all the
 same: anything worth a test that can sit on the other side of the seam
 belongs there.
+
+## The batch job profile
+
+`batch_jobs:processor` submits one PBS job per process step through the
+facility's IRI API, version 2, and returns the job as the reference. The
+job that shaped it stitches and reconstructs a mosaic: it reads every scan
+in an experiment's data folder, writes under that experiment's analysis
+folder, and runs on some fifty nodes in the `demand` queue. So its input
+is a file or a whole folder, and nothing counts what a folder holds.
+
+### What the unit has to set
+
+| variable | holds |
+| --- | --- |
+| `CORA_IRI_API` | the base of the facility's IRI API, version 2 included |
+| `CORA_IRI_RESOURCE` | the id the facility gives the compute resource, the same one its status endpoint takes |
+| `CORA_IRI_ACCOUNT` | the project the allocation is charged to |
+| `CORA_IRI_QUEUE` | the scheduler queue, when it is not `demand` |
+| `CORA_IRI_NODES` | nodes per job |
+| `CORA_IRI_WALLTIME_SECONDS` | the job's walltime, in seconds |
+| `CORA_IRI_FILESYSTEMS` | the file systems the job mounts, when they are not `home:eagle` |
+| `CORA_IRI_PLACES` | the places a process step may name, each `name=folder` on the compute host |
+| `CORA_IRI_CONFIGS` | a file of named configurations, for a step that arrives without a setup; optional |
+| `CORA_IRI_PROCESS_ROUTINE` | the routine name, when it is not `process` |
+| `CORA_IRI_SETTLE_SECONDS` | how long a walk waits before handing off |
+
+It needs no extra of its own: it imports `httpx`, which the `service`
+extra brings to every conductor, and the token store, which the
+`transfer` extra brings and which the installer syncs whenever a profile
+is named.
+
+The API's base is a setting rather than a constant because a host name at
+the facility is a coordinate, which this repository does not publish.
+None of them is a credential: the token comes from the facility's token
+store under the name `iri`, read for each request so the store refreshes
+it. The store refreshes a token for seven days and then needs a person to
+log in again, and until then every submission fails as access refused.
+
+The node count, walltime, project and queue are the unit's, for the
+reason given above for the tomocupy profile's sizing.
+
+### What a setup holds
+
+A setup names the program in `script`, an absolute path on the compute
+host, and every other setting becomes one `--name value` argument after
+it. The job runs `/bin/bash -lc` once, on its first node, as the
+facility's examples do, so the program starts its own parallel work the
+way a PBS script does. It finds the step's input and output in
+`CORA_INPUT_PATH` and `CORA_OUTPUT_PATH`, full paths on the compute host,
+and starts in the output folder, which is made if it is missing. Its own
+output and errors go to `job.out` and `job.err` there.
+
+How the mosaic job takes its folders was not in this tree, so a program
+that reads neither the two variables nor its working folder needs a
+wrapper that does. The output folder is not refused when it holds
+something, because a batch program decides what to do with what it finds,
+and the mosaic job resumes from it.
+
+A place and a setup for the mosaic job would look like this, the place in
+the unit and the setup held in the keeper. The arguments after `script`
+stand for whatever the program takes:
+
+```sh
+CORA_IRI_PLACES=alcf-iri=/eagle/APS_IRI/imaging/19BM
+```
+
+```toml
+[config.marmoset-levels]
+script = "/eagle/<project>/<code>/run_levels.pbs"
+levels = 3
+```
+
+A step then names `config = "marmoset-levels"`, `at = "alcf-iri"`, an
+input such as `2026-12/<experiment>/data/` and an output such as
+`2026-12/<experiment>/analysis/levels/`.
+
+### What kind of failure a failed job was
+
+| the facility says | the step ends |
+| --- | --- |
+| the resource is `down`, cannot be asked, or is unknown | place unavailable, before anything is submitted |
+| the token store has no token, or the facility answers 401 or 403 | access refused |
+| the job `failed` with a negative exit code | place unavailable: PBS could not start it |
+| the job ran and exited non-zero, `failed`, or was `canceled` | failed, with no kind |
+| the job `completed` with exit code 0, or with none | succeeded |
+| anything else, `held` included | still going, and handed off once the bound runs out |
+
+A submission that gets no answer, or a 5xx, is asked again up to three
+times under one idempotency key, so a request that did reach the facility
+is answered with its job rather than starting a second. After the third it
+fails, naming the key.
+
+### What was read and what was measured
+
+The endpoints, the job specification, the job states and the idempotency
+key were read off the facility's published OpenAPI document and its
+page of examples, not measured against the service. Three things are
+worth checking on the first real run: whether a finished job carries its
+exit code, whether PBS's negative exit codes reach it unchanged, and
+whether the job name the profile derives from the citation, its spaces
+made hyphens, is one the scheduler accepts.

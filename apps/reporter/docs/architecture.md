@@ -59,7 +59,7 @@ one because they fail differently: a feed that is down loses what its engine
 said meanwhile, and a poller that is down catches up when it comes back.
 
 `tests/test_the_core_names_no_seam.py` holds that, and pins the membership on
-both sides: `EXPECTED_CORE_MODULES` is eight and `EXPECTED_ADAPTERS` is ten, so
+both sides: `EXPECTED_CORE_MODULES` is eight and `EXPECTED_ADAPTERS` is eleven, so
 neither list can quietly stop being the list. It also refuses an engine
 library, a transport library or a store library imported anywhere above the
 adapters.
@@ -93,7 +93,7 @@ adapters.
                +-----> watcher.py
                          pass after pass, until it is stopped
 
-   the adapters: one outside system each, ten of them
+   the adapters: one outside system each, eleven of them
    ---------------------------------------------------------------------
    knows one engine's grammar   knows the record, the store, or a format
    --------------------------   ----------------------------------------
@@ -108,6 +108,7 @@ adapters.
    globus_transfer_tasks.py     how a move turned out        Watching
    globus_compute_tasks.py      how a reconstruction did     Watching
    tomoscan_scans.py            how a long scan turned out   Watching
+   iri_jobs.py                  how a batch job turned out   Watching
 
    in between
    ---------------------------------------------------------------------

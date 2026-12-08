@@ -19,6 +19,9 @@ from reporter.adapters.globus_compute_tasks import GlobusComputeTasks
 from reporter.adapters.globus_transfer_tasks import GlobusTransferTasks
 from reporter.watching import Ending, UnknownWorkError
 
+TASK = "6f1c2a8e-3b4d-4c5e-8f90-1a2b3c4d5e6f"
+"""A task id the way both services write one."""
+
 
 class _GoneError(Exception):
     """What a Globus client raises for a task it does not hold."""
@@ -31,11 +34,11 @@ def _transfer(task: dict[str, Any]) -> GlobusTransferTasks:
 
 
 def test_a_finished_transfer_is_reported_as_completed() -> None:
-    assert _transfer({"status": "SUCCEEDED"}).ending("t") == Ending("Completed")
+    assert _transfer({"status": "SUCCEEDED"}).ending(TASK) == Ending("Completed")
 
 
 def test_a_transfer_the_service_failed_carries_the_fault_it_named() -> None:
-    said = _transfer({"status": "FAILED", "nice_status": "PERMISSION_DENIED"}).ending("t")
+    said = _transfer({"status": "FAILED", "nice_status": "PERMISSION_DENIED"}).ending(TASK)
 
     assert said is not None
     assert said.report == "Failed"
@@ -44,7 +47,9 @@ def test_a_transfer_the_service_failed_carries_the_fault_it_named() -> None:
 
 def test_a_transfer_retrying_a_file_that_is_not_there_is_failed_rather_than_waited_on() -> None:
     """Measured: Globus holds this ACTIVE and retries for a day."""
-    said = _transfer({"status": "ACTIVE", "nice_status": "FILE_NOT_FOUND", "faults": 4}).ending("t")
+    said = _transfer({"status": "ACTIVE", "nice_status": "FILE_NOT_FOUND", "faults": 4}).ending(
+        TASK
+    )
 
     assert said is not None
     assert said.report == "Failed"
@@ -53,11 +58,11 @@ def test_a_transfer_retrying_a_file_that_is_not_there_is_failed_rather_than_wait
 
 def test_a_transfer_faulting_on_something_it_recovers_from_is_left_running() -> None:
     """A busy endpoint is a slow afternoon, not a broken transfer."""
-    assert _transfer({"status": "ACTIVE", "nice_status": "ENDPOINT_TOO_BUSY"}).ending("t") is None
+    assert _transfer({"status": "ACTIVE", "nice_status": "ENDPOINT_TOO_BUSY"}).ending(TASK) is None
 
 
 def test_a_transfer_still_moving_is_left_running() -> None:
-    assert _transfer({"status": "ACTIVE", "nice_status": None}).ending("t") is None
+    assert _transfer({"status": "ACTIVE", "nice_status": None}).ending(TASK) is None
 
 
 def test_a_reference_this_service_never_held_says_so_rather_than_raising_its_own_error() -> None:
@@ -67,7 +72,7 @@ def test_a_reference_this_service_never_held_says_so_rather_than_raising_its_own
         raise _GoneError
 
     with pytest.raises(UnknownWorkError):
-        GlobusTransferTasks(get_task=gone).ending("t")
+        GlobusTransferTasks(get_task=gone).ending(TASK)
 
 
 def _compute(task: dict[str, Any], result: Any = None) -> GlobusComputeTasks:
@@ -75,7 +80,7 @@ def _compute(task: dict[str, Any], result: Any = None) -> GlobusComputeTasks:
 
 
 def test_a_reconstruction_whose_command_succeeded_is_reported_as_completed() -> None:
-    said = _compute({"status": "success"}, {"returncode": 0}).ending("c")
+    said = _compute({"status": "success"}, {"returncode": 0}).ending(TASK)
 
     assert said == Ending("Completed")
 
@@ -85,7 +90,7 @@ def test_a_succeeded_task_whose_command_failed_is_not_reported_as_completed() ->
     said = _compute(
         {"status": "success"},
         {"returncode": 1, "stderr": "tomocupy: no such dataset\n"},
-    ).ending("c")
+    ).ending(TASK)
 
     assert said is not None
     assert said.report == "Failed"
@@ -93,7 +98,7 @@ def test_a_succeeded_task_whose_command_failed_is_not_reported_as_completed() ->
 
 
 def test_a_task_the_service_itself_failed_carries_the_exception_it_gave() -> None:
-    said = _compute({"status": "failed", "exception": "worker died"}).ending("c")
+    said = _compute({"status": "failed", "exception": "worker died"}).ending(TASK)
 
     assert said is not None
     assert said.report == "Failed"
@@ -101,8 +106,8 @@ def test_a_task_the_service_itself_failed_carries_the_exception_it_gave() -> Non
 
 
 def test_a_reconstruction_still_queued_or_running_is_left_alone() -> None:
-    assert _compute({"status": "waiting-for-ep"}).ending("c") is None
-    assert _compute({"status": "running"}).ending("c") is None
+    assert _compute({"status": "waiting-for-ep"}).ending(TASK) is None
+    assert _compute({"status": "running"}).ending(TASK) is None
 
 
 def test_a_finished_task_whose_result_cannot_be_read_is_failed_rather_than_claimed() -> None:
@@ -111,7 +116,24 @@ def test_a_finished_task_whose_result_cannot_be_read_is_failed_rather_than_claim
     def gone(_: str) -> Any:
         raise RuntimeError("serializer refused")
 
-    said = GlobusComputeTasks(get_task=lambda _: {"status": "success"}, get_result=gone).ending("c")
+    said = GlobusComputeTasks(get_task=lambda _: {"status": "success"}, get_result=gone).ending(
+        TASK
+    )
 
     assert said is not None
     assert said.report == "Failed"
+
+
+@pytest.mark.parametrize("reference", ["iri|a-resource|1234.pbs", "tomoscan|19bm:TomoScan:|a|b"])
+def test_a_reference_that_is_not_a_task_id_is_passed_on_without_a_question(reference: str) -> None:
+    asked: list[str] = []
+
+    def ask(given: str) -> Any:
+        asked.append(given)
+        raise RuntimeError("a malformed id, which is not the service's not-found")
+
+    with pytest.raises(UnknownWorkError):
+        GlobusTransferTasks(get_task=ask).ending(reference)
+    with pytest.raises(UnknownWorkError):
+        GlobusComputeTasks(get_task=ask, get_result=ask).ending(reference)
+    assert asked == []

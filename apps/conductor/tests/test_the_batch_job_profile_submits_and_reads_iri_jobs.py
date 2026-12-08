@@ -1,0 +1,381 @@
+"""What the batch job profile sends the facility's IRI API, and what it makes of the answers.
+
+`infra/computing/batch_jobs.py` imports an HTTP library and the facility's
+token store, so it is loaded with both stood in for and handed a client
+that records every request and answers from a script. Nothing here
+reaches a network. What is under test is the job a step becomes, the
+order the facility is asked in, and how its words map onto a walk's.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+
+from conductor.adapters.globus_process import (
+    APPLIED_SETUP,
+    FAILED,
+    SUCCEEDED,
+    ComputeError,
+    GlobusProcess,
+    ProcessRefusedError,
+)
+from conductor.seams import (
+    PLACE_UNAVAILABLE,
+    AccessRefusedError,
+    NoAnswerError,
+    PlaceUnavailableError,
+    WorkHandedOffError,
+)
+from tests import _profiles
+
+API = "https://iri.example.org/api/v2"
+RESOURCE = "a-resource"
+JOB = "1234.pbs"
+SCRIPT = "/project/code/run_levels.pbs"
+PLACE = "/project/imaging/19BM"
+
+
+@dataclass
+class _Answer:
+    status_code: int
+    body: Any = None
+
+    def json(self) -> Any:
+        if self.body is None:
+            raise ValueError("no body")
+        return self.body
+
+
+@dataclass
+class _Client:
+    """An HTTP client answering from a script, keeping every request it was sent."""
+
+    posts: list[Any] = field(default_factory=list[Any])
+    gets: list[Any] = field(default_factory=list[Any])
+    sent: list[tuple[str, str, dict[str, Any]]] = field(
+        default_factory=list[tuple[str, str, dict[str, Any]]]
+    )
+
+    def post(self, url: str, **given: Any) -> Any:
+        self.sent.append(("POST", url, given))
+        return self._next(self.posts)
+
+    def get(self, url: str, **given: Any) -> Any:
+        self.sent.append(("GET", url, given))
+        return self._next(self.gets)
+
+    @staticmethod
+    def _next(script: list[Any]) -> Any:
+        answer = script.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+UP = _Answer(200, {"current_status": "up"})
+
+
+@pytest.fixture
+def profile(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The batch job profile, loaded with the libraries it imports stood in for."""
+    return _profiles.load(_profiles.BATCH, _profiles.BATCH_IMPORTS, monkeypatch)
+
+
+def _no_pause(_: float) -> None:
+    return None
+
+
+def _built_client(**_: object) -> _Client:
+    return _Client()
+
+
+def _jobs(profile: Any, client: _Client, token: Any = lambda: "a-token") -> Any:
+    return profile.IriJobs(
+        client=client,
+        token=token,
+        api=API,
+        resource=RESOURCE,
+        account="a-project",
+        queue="demand",
+        nodes=54,
+        walltime=7200,
+        filesystems="home:eagle",
+        pause=_no_pause,
+    )
+
+
+def _submitted(profile: Any, client: _Client, settings: dict[str, object] | None = None) -> str:
+    return _jobs(profile, client).submit(
+        source_path=f"{PLACE}/2026-12/exp/data/",
+        settings=settings if settings is not None else {"script": SCRIPT, "levels": 3},
+        label="cora e1 s1",
+        output_path=f"{PLACE}/2026-12/exp/analysis/levels/",
+    )
+
+
+def test_a_submitted_job_is_named_by_its_resource_and_the_id_the_facility_gave_it(
+    profile: Any,
+) -> None:
+    client = _Client(posts=[_Answer(200, {"id": JOB})], gets=[UP])
+
+    assert _submitted(profile, client) == f"iri|{RESOURCE}|{JOB}"
+    assert [(method, url) for method, url, _ in client.sent] == [
+        ("GET", f"{API}/status/resources/{RESOURCE}"),
+        ("POST", f"{API}/compute/job/{RESOURCE}"),
+    ]
+
+
+def test_a_job_carries_the_deployments_allocation_and_the_setups_program(profile: Any) -> None:
+    client = _Client(posts=[_Answer(200, {"id": JOB})], gets=[UP])
+    _submitted(profile, client)
+
+    _, _, given = client.sent[1]
+    spec = given["json"]
+    assert given["headers"]["Authorization"] == "Bearer a-token"
+    assert spec["name"] == "cora-e1-s1"
+    assert spec["resources"] == {"node_count": 54}
+    assert spec["attributes"] == {
+        "duration": 7200,
+        "queue_name": "demand",
+        "account": "a-project",
+        "custom_attributes": {"filesystems": "home:eagle"},
+    }
+    assert spec["environment"] == {
+        "CORA_INPUT_PATH": f"{PLACE}/2026-12/exp/data/",
+        "CORA_OUTPUT_PATH": f"{PLACE}/2026-12/exp/analysis/levels/",
+    }
+    assert spec["executable"] == "/bin/bash"
+    flag, command = spec["arguments"]
+    assert flag == "-lc"
+    assert command == (
+        f"mkdir -p {PLACE}/2026-12/exp/analysis/levels && cd {PLACE}/2026-12/exp/analysis/levels "
+        f"&& exec {SCRIPT} --levels 3 >job.out 2>job.err"
+    )
+
+
+@pytest.mark.parametrize("script", [None, "run_levels.pbs", 7])
+def test_a_setup_naming_no_absolute_program_is_refused_before_anything_is_asked(
+    profile: Any, script: object
+) -> None:
+    client = _Client()
+    settings: dict[str, object] = {"levels": 3} if script is None else {"script": script}
+
+    with pytest.raises(ProcessRefusedError, match="absolute path"):
+        _submitted(profile, client, settings)
+    assert client.sent == []
+
+
+@pytest.mark.parametrize("answer", [_Answer(200, {"current_status": "down"}), _Answer(503)])
+def test_a_resource_down_or_unreadable_is_refused_as_unavailable_before_submitting(
+    profile: Any, answer: _Answer
+) -> None:
+    client = _Client(gets=[answer])
+
+    with pytest.raises(PlaceUnavailableError):
+        _submitted(profile, client)
+    assert [method for method, _, _ in client.sent] == ["GET"]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_submission_the_facility_refuses_this_account_fails_as_access_refused(
+    profile: Any, status: int
+) -> None:
+    client = _Client(posts=[_Answer(status, {"detail": "no allocation"})], gets=[UP])
+
+    with pytest.raises(AccessRefusedError, match="no allocation"):
+        _submitted(profile, client)
+
+
+def test_a_token_the_store_cannot_hand_out_fails_as_access_refused(profile: Any) -> None:
+    def expired() -> str:
+        raise RuntimeError("log in again")
+
+    client = _Client(gets=[UP])
+    with pytest.raises(AccessRefusedError, match="log in again"):
+        _jobs(profile, client, token=expired).submit(
+            source_path=f"{PLACE}/in/",
+            settings={"script": SCRIPT},
+            label=None,
+            output_path=f"{PLACE}/out/",
+        )
+
+
+def test_an_unanswered_submission_is_asked_again_under_the_same_idempotency_key(
+    profile: Any,
+) -> None:
+    client = _Client(
+        posts=[_profiles.HTTPError("timed out"), _Answer(504), _Answer(200, {"id": JOB})],
+        gets=[UP],
+    )
+
+    assert _submitted(profile, client) == f"iri|{RESOURCE}|{JOB}"
+    keys = [
+        given["headers"]["Idempotency-Key"] for method, _, given in client.sent if method == "POST"
+    ]
+    assert len(keys) == 3
+    assert len(set(keys)) == 1
+
+
+def test_two_submissions_carry_two_idempotency_keys(profile: Any) -> None:
+    """One key for both would answer the second step with the first step's job."""
+    client = _Client(
+        posts=[_Answer(200, {"id": JOB}), _Answer(200, {"id": "5678.pbs"})], gets=[UP, UP]
+    )
+    _submitted(profile, client)
+    _submitted(profile, client)
+
+    keys = {
+        given["headers"]["Idempotency-Key"] for method, _, given in client.sent if method == "POST"
+    }
+    assert len(keys) == 2
+
+
+def test_a_submission_never_answered_says_a_job_may_have_been_taken(profile: Any) -> None:
+    client = _Client(posts=[_Answer(503), _Answer(503), _Answer(503)], gets=[UP])
+
+    with pytest.raises(ComputeError, match="may have been taken"):
+        _submitted(profile, client)
+
+
+@pytest.mark.parametrize(
+    ("status", "state", "kind"),
+    [
+        ({"state": "completed", "exit_code": 0}, SUCCEEDED, ""),
+        ({"state": "completed"}, SUCCEEDED, ""),
+        ({"state": "completed", "exit_code": 2}, FAILED, ""),
+        ({"state": "failed", "exit_code": 1, "message": "walltime"}, FAILED, ""),
+        ({"state": "failed", "exit_code": -1}, FAILED, PLACE_UNAVAILABLE),
+        ({"state": "canceled"}, FAILED, ""),
+    ],
+)
+def test_a_stopped_job_is_read_into_the_walks_words(
+    profile: Any, status: dict[str, Any], state: str, kind: str
+) -> None:
+    client = _Client(gets=[_Answer(200, {"id": JOB, "status": status})])
+
+    said = _jobs(profile, client).state(f"iri|{RESOURCE}|{JOB}")
+
+    assert (said.state, said.kind) == (state, kind)
+    assert said.is_settled
+    _, url, given = client.sent[0]
+    assert url == f"{API}/compute/status/{RESOURCE}/{JOB}"
+    assert given["params"] == {"historical": "true"}
+
+
+@pytest.mark.parametrize("state", ["new", "queued", "held", "active", "a-word-nobody-has-seen"])
+def test_a_job_in_any_other_state_is_still_going(profile: Any, state: str) -> None:
+    client = _Client(gets=[_Answer(200, {"id": JOB, "status": {"state": state}})])
+
+    assert not _jobs(profile, client).state(f"iri|{RESOURCE}|{JOB}").is_settled
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [_profiles.HTTPError("reset"), _Answer(404, {"detail": "no such job"}), _Answer(502)],
+)
+def test_a_status_question_without_an_answer_raises_no_answer(profile: Any, answer: Any) -> None:
+    with pytest.raises(NoAnswerError):
+        _jobs(profile, _Client(gets=[answer])).state(f"iri|{RESOURCE}|{JOB}")
+
+
+@pytest.mark.parametrize("reference", [JOB, f"tomoscan|{RESOURCE}|{JOB}", "iri||"])
+def test_a_reference_naming_no_iri_job_is_refused(profile: Any, reference: str) -> None:
+    with pytest.raises(ComputeError):
+        _jobs(profile, _Client()).state(reference)
+
+
+def test_a_step_reading_a_whole_folder_is_submitted_and_handed_off_while_queued(
+    profile: Any,
+) -> None:
+    client = _Client(
+        posts=[_Answer(200, {"id": JOB})],
+        gets=[UP, _Answer(200, {"id": JOB, "status": {"state": "queued"}})],
+    )
+    engine = GlobusProcess(
+        computes=_jobs(profile, client),
+        routines=frozenset({"process"}),
+        places={"alcf-iri": PLACE},
+        settle_timeout=0.0,
+    )
+
+    with pytest.raises(WorkHandedOffError) as handed:
+        engine.run(
+            "process",
+            {
+                "config": "marmoset-levels",
+                "at": "alcf-iri",
+                "input": "2026-12/exp/data/",
+                "output": "2026-12/exp/analysis/levels/",
+                APPLIED_SETUP: {"settings": {"script": SCRIPT}},
+            },
+            None,
+        )
+
+    assert handed.value.reference == f"iri|{RESOURCE}|{JOB}"
+    spec = client.sent[1][2]["json"]
+    assert spec["environment"]["CORA_INPUT_PATH"] == f"{PLACE}/2026-12/exp/data/"
+
+
+SIZING = {
+    "CORA_IRI_API": API,
+    "CORA_IRI_RESOURCE": RESOURCE,
+    "CORA_IRI_ACCOUNT": "a-project",
+    "CORA_IRI_NODES": "54",
+    "CORA_IRI_WALLTIME_SECONDS": "7200",
+    "CORA_IRI_PLACES": f"alcf-iri={PLACE}",
+}
+
+
+def _environment(profile: Any, monkeypatch: pytest.MonkeyPatch, **changed: str) -> None:
+    """The unit's settings, with the stood-in HTTP library able to build a client."""
+    monkeypatch.setattr(profile.httpx, "Client", _built_client)
+    for name, value in {**SIZING, **changed}.items():
+        if value:
+            monkeypatch.setenv(name, value)
+        else:
+            monkeypatch.delenv(name, raising=False)
+
+
+def test_the_built_engine_takes_its_allocation_from_the_unit(
+    profile: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _environment(profile, monkeypatch)
+
+    engine = profile.processor()
+
+    assert engine.routines == frozenset({"process"})
+    assert dict(engine.places) == {"alcf-iri": PLACE}
+    computes = engine.computes
+    assert (computes.account, computes.queue, computes.nodes, computes.walltime) == (
+        "a-project",
+        "demand",
+        54,
+        7200,
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"CORA_IRI_NODES": ""}, {"CORA_IRI_NODES": "fifty"}, {"CORA_IRI_WALLTIME_SECONDS": "0"}],
+)
+def test_an_engine_missing_or_misreading_its_allocation_is_not_built(
+    profile: Any, monkeypatch: pytest.MonkeyPatch, changed: dict[str, str]
+) -> None:
+    _environment(profile, monkeypatch, **changed)
+
+    with pytest.raises((RuntimeError, ValueError)):
+        profile.processor()
+
+
+def test_a_held_configuration_naming_no_program_is_refused_at_startup(
+    profile: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    configs = tmp_path / "configs.toml"
+    configs.write_text("[config.levels]\nlevels = 3\n", encoding="utf-8")
+    _environment(profile, monkeypatch, CORA_IRI_CONFIGS=str(configs))
+
+    with pytest.raises(profile.SettingsError, match="names no program"):
+        profile.processor()

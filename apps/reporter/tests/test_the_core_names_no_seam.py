@@ -90,13 +90,13 @@ a loader that imported an adapter would be a loader only one transport
 could ever use.
 """
 
-EXPECTED_ADAPTERS = 10
+EXPECTED_ADAPTERS = 11
 """Adapter modules under `adapters/`, excluding its `__init__`.
 
-Nine: one engine's documents, one engine's records, a 0MQ subscription, a
+Eleven: one engine's documents, one engine's records, a 0MQ subscription, a
 capture on disk, the keeper's HTTP API, a store's, a tomography file read for
-what is in it, and the two services this facility hands long work to, asked
-how a transfer and a reconstruction turned out. The checks below were
+what is in it, and the four far sides a poller asks how handed-off work
+turned out: a transfer, a reconstruction, a scan and a batch job. The checks below were
 confirmed to range over each when it arrived, which is what raising this
 number is supposed to mean.
 

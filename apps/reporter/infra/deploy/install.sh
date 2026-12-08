@@ -26,9 +26,9 @@
 # nothing a poller does should be able to take a feed down with it. So an
 # install naming both is refused rather than read as two services.
 #
-# WATCH is space separated, from globus-transfer, globus-compute and
-# tomoscan. Asking a scan server needs Channel Access to a beamline subnet
-# and asking Globus needs egress to the internet, and at this facility no
+# WATCH is space separated, from globus-transfer, globus-compute,
+# tomoscan and iri. Asking a scan server needs Channel Access to a beamline subnet
+# and asking Globus or a facility's IRI API needs egress to the internet, and at this facility no
 # host has both, so a deployment that hands off both kinds of work runs a
 # poller for each, and each leaves alone what it does not recognise.
 #
@@ -112,7 +112,7 @@ ARRIVALS="${ARRIVALS:-}"
 PAUSE="${PAUSE:-}"
 SCAN_PREFIX="${SCAN_PREFIX:-}"
 
-KNOWN_FAR_SIDES="globus-transfer globus-compute tomoscan"
+KNOWN_FAR_SIDES="globus-transfer globus-compute tomoscan iri"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -121,6 +121,7 @@ PYTHON="${APP_DIR}/.venv/bin/python3"
 ETC="${ETC:-${HOME}/.config/cora}"
 CA_BUNDLE="${CA_BUNDLE:-${ETC}/ca-bundle.crt}"
 EPICS_ENV="${EPICS_ENV:-${ETC}/epics.env}"
+IRI_ENV="${IRI_ENV:-${ETC}/iri.env}"
 
 UNIT_DIR="${HOME}/.config/systemd/user"
 DEPLOY_HOST="$(hostname)"
@@ -158,6 +159,7 @@ UNIT="cora-reporter.service"
 # only about scans has no use for a Globus credential, and refusing to
 # install without one would refuse the only poller a beamline host can run.
 asks_globus=no
+asks_iri=no
 asks_scans=no
 SOURCE=""
 ASKING=""
@@ -178,6 +180,7 @@ else
         case "${far_side}" in
             globus-*) asks_globus=yes ;;
             tomoscan) asks_scans=yes ;;
+            iri) asks_iri=yes ;;
         esac
         SOURCE="${SOURCE} --watch ${far_side}"
         ASKING="${ASKING:+${ASKING} }${far_side}"
@@ -277,7 +280,7 @@ extras_for() {
         *" --subscribe "*) extras="${extras} subscribe" ;;
     esac
     case "${arguments}" in
-        *" --watch globus-"*) extras="${extras} watch" ;;
+        *" --watch globus-"* | *" --watch iri "*) extras="${extras} watch" ;;
     esac
     if grep -q '^[[:space:]]*describer[[:space:]]*=' "${configuration}"; then
         extras="${extras} describe-hdf5"
@@ -382,6 +385,34 @@ PREFLIGHT
     say "credential  the stored transfer token reads"
 fi
 
+# The base of the facility's IRI API, which is a host at the facility and
+# so lives in a file beside the configuration rather than in anything
+# tracked. A poller asking iri without it is refused at startup, so it is
+# refused here first.
+IRI_ENVIRONMENT=""
+if [ "${asks_iri}" = yes ]; then
+    grep -q '^CORA_IRI_API=.' "${IRI_ENV}" 2>/dev/null || die "WATCH names iri, so ${IRI_ENV}
+    has to set CORA_IRI_API to the base of the facility's IRI API, version 2
+    included. It is a file rather than a setting here because the address is
+    a coordinate this repository does not publish."
+    "${PYTHON}" - <<'PREFLIGHT' \
+        || die "the stored IRI token could not be read, so every pass would fail.
+    Whoever owns the token store runs its login for iri on this account."
+import sys
+
+from alcf_tokens.auth import ServiceName, get_access_token
+
+try:
+    get_access_token(ServiceName("iri"))
+except Exception as unreadable:
+    print(f"{type(unreadable).__name__}: {unreadable}", file=sys.stderr)
+    raise SystemExit(1) from unreadable
+PREFLIGHT
+    IRI_ENVIRONMENT="EnvironmentFile=${IRI_ENV}"
+    say "iri env     ${IRI_ENV}"
+    say "credential  the stored iri token reads"
+fi
+
 EPICS_ENVIRONMENT=""
 if [ "${reads_records}" = yes ]; then
     if [ -r "${EPICS_ENV}" ]; then
@@ -459,6 +490,7 @@ sed -e "s|@ROLE@|${ROLE}|g" \
     -e "s|@CONFIG@|${CONFIG}|g" \
     -e "s|@CA_BUNDLE@|${CA_BUNDLE}|g" \
     -e "s|@EPICS_ENVIRONMENT@|${EPICS_ENVIRONMENT}|g" \
+    -e "s|@IRI_ENVIRONMENT@|${IRI_ENVIRONMENT}|g" \
     -e "s|@SOURCE@|${SOURCE}|g" \
     -e "s|@RESTART_SECONDS@|${RESTART_SECONDS}|g" \
     "${SCRIPT_DIR}/cora-reporter.service.in" > "${UNIT_DIR}/${UNIT}"

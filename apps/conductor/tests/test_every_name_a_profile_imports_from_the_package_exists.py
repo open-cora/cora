@@ -52,9 +52,13 @@ def _package_imports(module: Path) -> list[tuple[str, str]]:
 PROFILES = [module for module in _infra_modules() if _package_imports(module)]
 
 
-def test_the_profiles_that_import_the_package_are_the_two_shipped() -> None:
+def test_the_profiles_that_import_the_package_are_the_three_shipped() -> None:
     """The guard on the check below, which passes over nothing if this finds nothing."""
-    assert [module.name for module in PROFILES] == ["reconstructions.py", "transfers.py"]
+    assert [module.name for module in PROFILES] == [
+        "batch_jobs.py",
+        "reconstructions.py",
+        "transfers.py",
+    ]
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda module: module.name)

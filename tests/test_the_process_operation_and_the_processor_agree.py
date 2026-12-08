@@ -5,11 +5,13 @@ may carry. `apps/conductor/src/conductor/adapters/globus_process.py`
 reads those parameters by name and spells the places and configurations
 it will accept. `apps/conductor/infra/computing/reconstructions.py` names
 the routine the processor answers to by default and the settings a run
-works out for itself, which no setup may hold, and each
+works out for itself, which no setup may hold.
+`apps/conductor/infra/computing/batch_jobs.py` names its default routine
+too, and each
 `beamlines/<name>/processing.toml` holds the setups seeded into the keeper
 for a processor to be handed. `apps/reporter/src/reporter/placing.py` reads the operation
 name and the two parameters saying where a finished process wrote, to
-record its output in custody. That is one agreement written in five
+record its output in custody. That is one agreement written in six
 places across three of them, and nothing else reads it whole.
 
 ## Why drift here is quiet
@@ -43,6 +45,7 @@ REGISTER = TREE / "beamlines" / "operations.toml"
 CONDUCTOR = TREE / "apps" / "conductor"
 ADAPTER = CONDUCTOR / "src" / "conductor" / "adapters" / "globus_process.py"
 PROFILE = CONDUCTOR / "infra" / "computing" / "reconstructions.py"
+BATCH_PROFILE = CONDUCTOR / "infra" / "computing" / "batch_jobs.py"
 WATCHER = TREE / "apps" / "reporter" / "src" / "reporter" / "placing.py"
 
 OPERATION = "process"
@@ -118,6 +121,7 @@ def test_every_side_still_declares_what_this_rule_compares() -> None:
     assert _schema()["required"]
     assert all(_string(ADAPTER, name) for name in REQUIRED + OPTIONAL)
     assert _string(PROFILE, "DEFAULT_PROCESS_ROUTINE")
+    assert _string(BATCH_PROFILE, "DEFAULT_PROCESS_ROUTINE")
     assert _string(WATCHER, "PROCESS")
     assert _derived()
     assert _configurations()
@@ -140,6 +144,7 @@ def test_the_watcher_reads_the_operation_and_the_parameters_saying_where_a_proce
 
 def test_the_processor_answers_by_default_to_the_operations_own_name() -> None:
     assert _string(PROFILE, "DEFAULT_PROCESS_ROUTINE") == OPERATION
+    assert _string(BATCH_PROFILE, "DEFAULT_PROCESS_ROUTINE") == OPERATION
 
 
 def test_a_place_or_configuration_the_register_accepts_is_one_the_processor_can_spell() -> None:

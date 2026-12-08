@@ -8,8 +8,9 @@ entrypoint finds it as well.
 
 A bare object stands in for a name the profile only calls at startup.
 An error it catches has to be a class, because an except clause names a
-class, so the SDK's base error is stood in for by `GlobusError`, and a
-test raises it to play a service that could not be asked.
+class, so the SDK's base error is stood in for by `GlobusError` and the
+HTTP library's by `HTTPError`, and a test raises one to play a service
+that could not be asked.
 
 A function a profile sends to run somewhere else is rebuilt by `rebuilt`
 from its source alone, which is how the far side rebuilds it, so a name
@@ -42,6 +43,14 @@ COMPUTE_IMPORTS: Mapping[str, tuple[str, ...]] = {
 }
 """Each module the compute profile imports from outside this package, with the names it takes."""
 
+BATCH = INFRA / "computing" / "batch_jobs.py"
+BATCH_IMPORTS: Mapping[str, tuple[str, ...]] = {
+    "alcf_tokens": (),
+    "alcf_tokens.auth": ("ServiceName", "get_access_token"),
+    "httpx": ("Client", "HTTPError"),
+}
+"""Each module the batch job profile imports from outside this package, with the names it takes."""
+
 TRANSFER = INFRA / "transferring" / "transfers.py"
 TRANSFER_IMPORTS: Mapping[str, tuple[str, ...]] = {
     "alcf_tokens": (),
@@ -55,7 +64,11 @@ class GlobusError(Exception):
     """The SDK's base error, stood in for by a class because a profile catches it."""
 
 
-CAUGHT: Mapping[str, type[Exception]] = {"GlobusError": GlobusError}
+class HTTPError(Exception):
+    """The HTTP library's base error, stood in for by a class because a profile catches it."""
+
+
+CAUGHT: Mapping[str, type[Exception]] = {"GlobusError": GlobusError, "HTTPError": HTTPError}
 """The stood-in names that have to be classes, because a profile catches them."""
 
 

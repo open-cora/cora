@@ -31,12 +31,20 @@ A task the service has finished but whose payload it will not hand back
 is a failure rather than a silence. Reporting it as still going would
 poll it forever, and reporting it as completed would claim an outcome
 nothing has seen.
+
+## Why a reference that is not a task id is never asked about
+
+A task id here is a UUID, and a poller hands this every reference it
+holds until one far side recognises it. Anything else is refused as
+`UnknownWorkError` before a question is sent, so a batch job or a scan is
+passed on without a request spent on it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
+from uuid import UUID
 
 from reporter.watching import Ending, UnknownWorkError
 
@@ -61,6 +69,10 @@ class GlobusComputeTasks:
     get_result: Callable[[str], Any]
 
     def ending(self, reference: str) -> Ending | None:
+        try:
+            UUID(reference)
+        except ValueError as malformed:
+            raise UnknownWorkError(reference) from malformed
         try:
             task: Any = self.get_task(reference)
         except Exception as asked:

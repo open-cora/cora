@@ -39,6 +39,9 @@ WorkingDirectory=@APP_DIR@
 # endpoint.
 Environment=SSL_CERT_FILE=@CA_BUNDLE@
 @EPICS_ENVIRONMENT@
+# A poller asking a facility's IRI API reads the API's base from a file
+# beside the configuration, because the address is not published here.
+@IRI_ENVIRONMENT@
 # Python buffers stdout when it is not a terminal, so a service that
 # prints a line a minute fills a buffer it never flushes and its log
 # reads as empty for as long as it runs. Measured on a beamline host

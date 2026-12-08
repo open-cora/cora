@@ -82,3 +82,43 @@
 "nsino-per-chunk" = 16
 "max-read-threads" = 8
 "max-write-threads" = 16
+
+# ## A batch job over a whole folder, as a deployment would add one
+#
+# The tomocupy setup above reconstructs one data file on one node. The
+# mosaic job 19-BM runs at the computing facility is a batch program: it
+# reads every scan in an experiment's data folder, stitches and
+# reconstructs them on some fifty nodes, and writes under that
+# experiment's analysis folder. The conductor's batch job profile submits
+# such a job through the facility's IRI API, and a deployment adding it
+# writes three things, none of which this file seeds.
+#
+# A compute place, in the conductor's unit, naming the folder the data
+# sits in on the compute host:
+#
+#     CORA_IRI_PLACES=alcf-iri=/eagle/APS_IRI/imaging/19BM
+#
+# The allocation, in the same unit, because a step may not name it: the
+# project, the queue, the node count and the walltime. The API's base and
+# the compute resource's id go there too, and are not written here.
+#
+# A setup, here, naming the program by its absolute path on the compute
+# host in script. Every other setting becomes one --name value argument
+# after it, and the program finds the step's input and output in
+# CORA_INPUT_PATH and CORA_OUTPUT_PATH and starts in the output folder.
+# The arguments below stand for whatever the program takes, which was not
+# in this tree, and a [bounds.marmoset-levels] table can hold script to
+# the one allowed value so no override can point a run at another program.
+#
+#     [config.marmoset-levels]
+#     "script" = "/eagle/APS_IRI/<code>/run_levels.pbs"
+#     "levels" = 3
+#
+#     [bounds.marmoset-levels]
+#     "script" = { enum = ["/eagle/APS_IRI/<code>/run_levels.pbs"] }
+#
+# A step then names config = "marmoset-levels", at = "alcf-iri", an input
+# such as "2026-12/<experiment>/data/" and an output such as
+# "2026-12/<experiment>/analysis/levels/". It is left commented out until
+# the program's arguments are known and a conductor runs the profile,
+# because seeding a setup nothing can run would let a plan name it.
