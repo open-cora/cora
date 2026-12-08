@@ -32,11 +32,12 @@
 # host has both, so a deployment that hands off both kinds of work runs a
 # poller for each, and each leaves alone what it does not recognise.
 #
-# ARRIVALS=1 also records, in custody, the dataset each finished process
-# wrote and where each finished move's data arrived. It is off by default
-# because it writes to custody, which the keeper has to grant this
-# principal first. PAUSE is whole seconds between passes. SCAN_PREFIX is
-# the scan server a tomoscan poller must reach: it is checked here and not
+# ARRIVALS=1 also records, in custody, where each finished collect's scan
+# landed, the dataset each finished process wrote and where each finished
+# move's data arrived. It is off by default because it writes to custody,
+# which the keeper has to grant this principal first. PAUSE is whole
+# seconds between passes. SCAN_PREFIX is the scan server a tomoscan poller
+# must reach: it is checked here and not
 # given to the service, which reads the prefix out of each reference
 # instead. All three shape a poller, so a feed install refuses them.
 #

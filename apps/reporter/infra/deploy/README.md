@@ -39,10 +39,11 @@ So a beamline that hands off both kinds of work runs a poller beside its feed
 for scans, and another wherever Globus is reachable and the token store is.
 
 Three more settings shape a poller and are refused for a feed. `ARRIVALS=1`
-also records, in custody, the dataset each finished process wrote and where
-each finished move's data arrived; it is off by default because it writes to
-custody, which the keeper has to grant first. `PAUSE` is whole seconds
-between passes, sixty when unset. `SCAN_PREFIX` names the scan server a
+also records, in custody, where each finished collect's scan landed, the
+dataset each finished process wrote and where each finished move's data
+arrived; it is off by default because it writes to custody, which the keeper
+has to grant first. `PAUSE` is whole seconds between passes, sixty when
+unset. `SCAN_PREFIX` names the scan server a
 `tomoscan` poller must reach, which the installer checks and the service
 never reads, because each reference carries its own prefix.
 
