@@ -425,3 +425,91 @@ def test_a_scan_whose_address_arrived_late_does_not_lend_its_path_to_the_next() 
         "the second scan's data was filed under the path the first scan wrote: "
         f"{prompt['file']!r} rather than {PATH_PROMPT!r}"
     )
+
+
+STEP_NEXT = "01a0f013-ce25-7670-8ffb-219fa11f5742"
+RUN_FIRST = "33333333-3333-4333-8333-333333333333"
+RUN_NEXT = "44444444-4444-4444-8444-444444444444"
+PATH_FIRST = "/local1/2BM/proposal/scan_701.h5"
+PATH_NEXT = "/local1/2BM/proposal/scan_702.h5"
+
+
+@pytest.mark.channel_access
+@pytest.mark.usefixtures("tomoscan_ioc")
+def test_two_scans_whose_idle_gap_is_never_seen_are_still_filed_apart() -> None:
+    """A plan's next scan can begin before the source looks again.
+
+    A conductor walking several collects in one plan starts the next scan
+    moments after the last one ends, and a source that knows a scan only
+    by seeing the server idle takes the pair for one long scan: it files
+    the second scan's data against the second step and never files the
+    first at all. Measured at a beamline, where a plan of four left three
+    scans with no dataset. The identifier changing is what still tells
+    the two apart, so the first scan is filed against its own step under
+    its own path, and its ending, which nobody saw, is not reported.
+    """
+    import epics
+
+    prefix = _tomoscan_ioc.PREFIX
+    for suffix, value in (
+        ("KeeperExecutionId", EXECUTION),
+        ("KeeperStepId", STEP),
+        ("FullFileName", "/local1/2BM/proposal/scan_700.h5"),
+        ("ScanUUID", "Unknown"),
+        ("StartScan", 0),
+    ):
+        epics.caput(f"{prefix}{suffix}", value, wait=True, timeout=10)
+
+    collected: list[Delivery] = []
+
+    def gather() -> None:
+        epics.ca.use_initial_context()
+        source = records.from_tomoscan(prefix, 0.5, identifier_seconds=2.0, address_seconds=2.0)
+        with contextlib.suppress(epics.ca.ChannelAccessException):
+            collected.extend(itertools.islice(source, 5))
+
+    threading.Thread(target=gather, daemon=True).start()
+    time.sleep(1.5)
+
+    epics.caput(f"{prefix}StartScan", 1, wait=True, timeout=10)
+    time.sleep(0.1)
+    epics.caput(f"{prefix}ScanUUID", RUN_FIRST, wait=True, timeout=10)
+    _until(collected, 1, limit=10.0)
+    assert len(collected) == 1, "the source never saw the first scan begin"
+
+    # The ending and the next beginning in one burst, in TomoScan's order
+    # and with the conductor's citation between them, so the server is
+    # idle for far less than one poll.
+    for suffix, value in (
+        ("StartScan", 0),
+        ("FullFileName", PATH_FIRST),
+        ("KeeperStepId", STEP_NEXT),
+        ("StartScan", 1),
+    ):
+        epics.caput(f"{prefix}{suffix}", value, wait=False)
+    time.sleep(0.1)
+    epics.caput(f"{prefix}ScanUUID", RUN_NEXT, wait=True, timeout=10)
+    _until(collected, 3, limit=10.0)
+
+    epics.caput(f"{prefix}StartScan", 0, wait=True, timeout=10)
+    time.sleep(0.1)
+    epics.caput(f"{prefix}FullFileName", PATH_NEXT, wait=True, timeout=10)
+    _until(collected, 5, limit=10.0)
+
+    names = [name for name, _ in collected]
+    assert names == [
+        records.STARTED,
+        records.FILE,
+        records.STARTED,
+        records.ENDED,
+        records.FILE,
+    ], names
+
+    first_file, next_start, next_file = collected[1][1], collected[2][1], collected[4][1]
+    assert (first_file["step_id"], first_file["file"], first_file["run_id"]) == (
+        STEP,
+        PATH_FIRST,
+        RUN_FIRST,
+    ), f"the first scan was filed as {first_file!r}"
+    assert (next_start["step_id"], next_start["run_id"]) == (STEP_NEXT, RUN_NEXT)
+    assert (next_file["step_id"], next_file["file"]) == (STEP_NEXT, PATH_NEXT)
