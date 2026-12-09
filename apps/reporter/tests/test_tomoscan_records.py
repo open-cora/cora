@@ -513,3 +513,41 @@ def test_two_scans_whose_idle_gap_is_never_seen_are_still_filed_apart() -> None:
     ), f"the first scan was filed as {first_file!r}"
     assert (next_start["step_id"], next_start["run_id"]) == (STEP_NEXT, RUN_NEXT)
     assert (next_file["step_id"], next_file["file"]) == (STEP_NEXT, PATH_NEXT)
+
+
+@pytest.mark.channel_access
+@pytest.mark.usefixtures("tomoscan_ioc")
+def test_a_scan_is_filed_against_the_ids_it_began_with_after_they_are_blanked() -> None:
+    """The conductor blanks the ids once its scan is over, before the address lands.
+
+    It has to, or the next scan somebody runs by hand is filed under the
+    last step of the plan before it. So the ids this files an ending
+    against are the ones the scan carried when it began, and reading them
+    afresh at the ending would read the blank and drop a scan the keeper
+    asked for.
+    """
+    import epics
+
+    prefix = _tomoscan_ioc.PREFIX
+    collected: list[Delivery] = []
+    _reading(prefix, collected, identifier_seconds=2.0, address_seconds=2.0)
+    base = _awake(prefix, collected)
+
+    epics.caput(f"{prefix}StartScan", 1, wait=True, timeout=10)
+    time.sleep(0.1)
+    epics.caput(f"{prefix}ScanUUID", RUN_FIRST, wait=True, timeout=10)
+    _until(collected, base + 1)
+    epics.caput(f"{prefix}StartScan", 0, wait=True, timeout=10)
+    for suffix in ("KeeperExecutionId", "KeeperStepId"):
+        epics.caput(f"{prefix}{suffix}", " ", wait=True, timeout=10)
+    time.sleep(0.3)
+    epics.caput(f"{prefix}FullFileName", PATH_FIRST, wait=True, timeout=10)
+    _until(collected, base + 3)
+
+    names = [name for name, _ in collected[base : base + 3]]
+    assert names == [records.STARTED, records.ENDED, records.FILE], names
+    for name, delivery in collected[base + 1 : base + 3]:
+        assert (delivery["execution_id"], delivery["step_id"]) == (EXECUTION, STEP), (
+            f"the {name} delivery read the blanked ids rather than the ones its scan began with"
+        )
+    assert collected[base + 2][1]["file"] == PATH_FIRST

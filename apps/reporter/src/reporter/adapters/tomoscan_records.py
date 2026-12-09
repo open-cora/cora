@@ -63,10 +63,10 @@ reported is the silence this whole source exists to break.
 
 `RegisterDataset` needs an execution and a step, and nothing about a
 finished scan implies them. So a conductor writes them into two records
-before it starts, and this reads them back out of the same records
-afterwards. A scan with neither is one somebody ran by hand, which is
-ordinary and is ignored rather than held: there is no work in the record
-it could belong to.
+before it starts and blanks them once it is over, and this reads them
+back out of the same records as the scan begins. A scan with neither is
+one somebody ran by hand, which is ordinary and is ignored rather than
+held: there is no work in the record it could belong to.
 
 Reading them back rather than being told is what makes the pair worth
 checking. A reporter told which step to file against would file against
@@ -211,7 +211,13 @@ def from_tomoscan(
         return "" if value is None else str(value)
 
     def whose() -> dict[str, Any]:
-        """The pair that says which step a scan belonged to, read afresh."""
+        """The pair that says which step a scan belongs to, read as it begins.
+
+        Read once, when the run is started, and carried to its ending. A
+        conductor blanks the pair once its scan is over, so a read at the
+        ending would find nothing, and a scan run by hand afterwards
+        carries nothing to be filed under.
+        """
         return {
             "execution_id": text(EXECUTION_ID),
             "step_id": text(STEP_ID),
@@ -270,7 +276,7 @@ def from_tomoscan(
         if idle and not was_idle:
             written = changed(FULL_FILE_NAME, during_run, address_seconds)
             ended: dict[str, Any] = {
-                **whose(),
+                **run_whose,
                 "status": text(SCAN_STATUS),
                 "file": written or "",
                 "run_id": run_id,
