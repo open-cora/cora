@@ -580,6 +580,10 @@ class TomoscanEngine:
         self._await_state(leaving=False, limit=self.scan_timeout, routine=routine, cites=cites)
 
         recorded = self._read_citation()
+        # Blanked once the scan is over, because a scan somebody runs by
+        # hand next writes no ids, and a watcher would file it under these.
+        # Not on a handoff, whose scan is still running and still needs them.
+        self._write_citation(None)
         if recorded != cites:
             raise ReferenceNotCarriedError(routine=routine, asked=cites, got=recorded)
         if self._text(SCAN_STATUS) == CLEANUP_FAILED:

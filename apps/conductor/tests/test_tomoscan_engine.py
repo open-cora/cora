@@ -172,6 +172,23 @@ def test_a_scan_with_no_citation_clears_what_the_last_scan_left() -> None:
     assert driver.run(ROUTINE, {}, None).cites is None
 
 
+def test_a_finished_scan_leaves_no_citation_behind_for_a_scan_run_by_hand() -> None:
+    """The ids are blanked once the scan has ended, not only before the next.
+
+    A watcher on the same server files every scan whose records carry ids,
+    and a person running scans by hand after a plan writes none. Ids left
+    from the plan's last step put each of those scans on that step, which
+    is what happened at a beamline: a hand-run scan reported against a
+    collect it had nothing to do with.
+    """
+    engine().run(ROUTINE, {}, CITATION)
+
+    assert (
+        record("KeeperExecutionId", as_string=True).strip(),
+        record("KeeperStepId", as_string=True).strip(),
+    ) == ("", "")
+
+
 def test_parameters_reach_the_records_they_name() -> None:
     engine().run(ROUTINE, {"NumAngles": 900, "ExposureTime": 0.25}, CITATION)
     assert epics.caget(f"{_tomoscan_ioc.PREFIX}NumAngles") == 900
