@@ -189,3 +189,106 @@
 "done-marker" = { enum = ["smoke.log"] }
 "finish" = { pattern = "^[a-z]+$" }
 "exit-code" = { minimum = 0, maximum = 125 }
+
+# ## tomocupy-iri: one data file reconstructed as a Polaris batch job
+#
+# The tomocupy setup above is handed to the Globus Compute profile, which
+# no conductor at 19-BM runs since the offsite conductor took the batch
+# job profile, and a conductor runs one processor per routine. This is
+# the same program submitted through the batch job profile instead: one
+# node, one data file, the image and the flags the Globus Compute profile
+# ran end to end, and a wrapper standing where that profile's command
+# rendering stood.
+#
+# The wrapper is a script on the compute host, executable there, at the
+# path the bounds name:
+#
+#     #!/bin/bash
+#     set -euo pipefail
+#     : "${CORA_INPUT_PATH:?}" "${CORA_OUTPUT_PATH:?}"
+#     tools=/eagle/APSDataAnalysis/imaging/19BM/analysis/tools
+#     root=/eagle/APS_IRI/imaging/19BM
+#     [ -f "$CORA_INPUT_PATH" ] || { echo "no input at $CORA_INPUT_PATH" >&2; exit 2; }
+#     mkdir -p "$CORA_OUTPUT_PATH/rec" "$CORA_OUTPUT_PATH/logs"
+#     source "$tools/01_apptainer_env_setup.sh"
+#     apptainer exec --nv --fakeroot --bind "$root:$root" \
+#         "$tools/apptainer_tomocupy.sif" tomocupy recon \
+#         --file-name "$CORA_INPUT_PATH" \
+#         --out-path-name "$CORA_OUTPUT_PATH/rec" \
+#         --logs-home "$CORA_OUTPUT_PATH/logs" "$@"
+#     if [ -z "$(find "$CORA_OUTPUT_PATH/rec" -type f -print -quit)" ]; then
+#         echo "tomocupy exited 0 and wrote nothing" >&2
+#         exit 3
+#     fi
+#
+# The three paths tomocupy works out from the step are set by the wrapper
+# and so are absent here, the rule the check on the process operation
+# holds every setup to. The reconstruction goes to a rec folder inside
+# the output folder, so tomocupy's clear-folder cannot reach the
+# scheduler's pbs.out and pbs.err beside it. The data root is bound at
+# its own path, so no path needs translating into the container. The
+# last test is there because tomocupy has been measured exiting 0 having
+# read nothing.
+#
+# As seeded it is a try run, which writes slices across a range of
+# centres for a person to choose from, and a step overrides
+# reconstruction-type to "full" with the chosen rotation-axis and
+# rotation-axis-auto "manual". The centre search offers sift and vo and
+# not ai, because the ai method's models are on no file system the job
+# can read. Phase retrieval is off as seeded, because the energy is not
+# recorded in the files; a step turns it on with energy,
+# propagation-distance and retrieve-phase-alpha. pixel-size is the
+# high-resolution camera's, 0.456 um, and a step from the low-resolution
+# camera overrides it to 1.8797. A step names config = "tomocupy-iri",
+# at = "alcf-iri", the data file as input and a fresh output folder.
+
+[config.tomocupy-iri]
+"script" = "/eagle/APS_IRI/imaging/19BM/cora/tomocupy_recon.sh"
+"nodes" = 1
+"walltime" = 1800
+"reconstruction-type" = "try"
+"rotation-axis-auto" = "auto"
+"rotation-axis-method" = "sift"
+"rotation-axis" = -1.0
+"center-search-width" = 50.0
+"center-search-step" = 0.5
+"file-type" = "standard"
+"binning" = 0
+"fbp-filter" = "parzen"
+"minus-log" = "True"
+"remove-stripe-method" = "vo-all"
+"retrieve-phase-method" = "none"
+"pixel-size" = 0.456
+"energy" = 20.0
+"propagation-distance" = 100.0
+"retrieve-phase-alpha" = 0.0001
+"save-format" = "h5"
+"clear-folder" = "True"
+"start-row" = 0
+"end-row" = -1
+"nsino-per-chunk" = 8
+"nproj-per-chunk" = 8
+
+[bounds.tomocupy-iri]
+"script" = { enum = ["/eagle/APS_IRI/imaging/19BM/cora/tomocupy_recon.sh"] }
+"nodes" = { minimum = 1, maximum = 1 }
+"walltime" = { minimum = 300, maximum = 3600, unit = { system = "udunits", code = "s", label = "seconds" } }
+"reconstruction-type" = { enum = ["try", "full"] }
+"rotation-axis-auto" = { enum = ["auto", "manual"] }
+"rotation-axis-method" = { enum = ["sift", "vo"] }
+"rotation-axis" = { minimum = -1, maximum = 12000 }
+"center-search-width" = { minimum = 1, maximum = 500 }
+"center-search-step" = { minimum = 0.1, maximum = 10 }
+"file-type" = { enum = ["standard", "double_fov"] }
+"binning" = { minimum = 0, maximum = 3 }
+"fbp-filter" = { enum = ["parzen", "shepp", "ramp", "butterworth"] }
+"remove-stripe-method" = { enum = ["none", "fw", "ti", "vo-all"] }
+"retrieve-phase-method" = { enum = ["none", "paganin"] }
+"pixel-size" = { minimum = 0.1, maximum = 20, unit = { system = "udunits", code = "um", label = "micrometres" } }
+"energy" = { minimum = 5, maximum = 200, unit = { system = "udunits", code = "keV", label = "kiloelectronvolts" } }
+"propagation-distance" = { minimum = 0, maximum = 2000, unit = { system = "udunits", code = "mm", label = "millimetres" } }
+"retrieve-phase-alpha" = { minimum = 0 }
+"save-format" = { enum = ["h5", "tiff"] }
+"clear-folder" = { enum = ["True", "False"] }
+"nsino-per-chunk" = { minimum = 1, maximum = 64 }
+"nproj-per-chunk" = { minimum = 1, maximum = 64 }

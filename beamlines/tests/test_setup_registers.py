@@ -32,7 +32,7 @@ BEAMLINES = Path(__file__).parents[1]
 
 PINNED_SETUPS = {
     ("19-bm", "collection.toml"): ["marmoset-mosaic", "mosaic-segment", "smoke-19bm"],
-    ("19-bm", "processing.toml"): ["iri-smoke", "mosaic-batch", "tomocupy-19bm"],
+    ("19-bm", "processing.toml"): ["iri-smoke", "mosaic-batch", "tomocupy-19bm", "tomocupy-iri"],
 }
 """The setups each register holds, by beamline and register.
 
