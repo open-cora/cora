@@ -80,6 +80,26 @@ second costs a beamline nothing measurable and keeps the whole source in
 one flow a reader can follow. The cost is that a scan shorter than the
 interval could be missed, which is not a tomography scan.
 
+## Two scans with no gap seen
+
+The other thing polling can miss is the gap between two scans. A
+conductor walking several collects in one plan starts the next scan
+moments after the last one ends, so the server can be idle for less than
+one poll, and a source that knows a scan only by seeing it go idle takes
+the pair for one long scan. Measured at a beamline, where a plan of four
+scans was heard as one: the first scan's start, the last scan's ending,
+and no dataset for the three before it.
+
+What still tells the two apart is the identifier, which every scan mints
+afresh. A new one while the server never stopped is a scan that ended
+unseen and another that began, so the first is filed against the ids it
+began with, under the address it left, and the second is started. Its
+ending is not reported, because nothing here saw what TomoScan said
+about it: the status already belongs to the scan after it, and an
+ending reported from that would be the next scan's word for this one.
+A station serving no identifier is left as it was, since it has nothing
+to compare.
+
 ## What it does not read
 
 Everything else TomoScan holds. Its metadata records carry a user's name,
@@ -221,16 +241,31 @@ def from_tomoscan(
     # baseline to notice movement against, not news.
     was_idle = True
     run_id = ""
+    run_whose: dict[str, Any] = {}
+    run_began_after = ""
     before_run = text(SCAN_UUID)
     during_run = text(FULL_FILE_NAME)
 
     while True:
         idle = text(START_SCAN) == IDLE
 
+        if not idle and not was_idle and run_id and text(SCAN_UUID) not in ("", run_id):
+            # The next scan began before this looked again, so the idle gap
+            # between the two was never seen. See "Two scans with no gap seen".
+            written = changed(FULL_FILE_NAME, run_began_after, address_seconds)
+            if written:
+                yield (FILE, {**run_whose, "file": written, "run_id": run_id})
+            run_id = text(SCAN_UUID)
+            run_whose = whose()
+            run_began_after = text(FULL_FILE_NAME)
+            yield (STARTED, {**run_whose, "run_id": run_id})
+
         if not idle and was_idle:
             minted = changed(SCAN_UUID, before_run, identifier_seconds)
             run_id = minted if minted is not None else ""
-            yield (STARTED, {**whose(), "run_id": run_id})
+            run_whose = whose()
+            run_began_after = text(FULL_FILE_NAME)
+            yield (STARTED, {**run_whose, "run_id": run_id})
 
         if idle and not was_idle:
             written = changed(FULL_FILE_NAME, during_run, address_seconds)
