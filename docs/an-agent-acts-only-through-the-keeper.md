@@ -104,6 +104,15 @@ The agent gets **an OS account of its own**, holding only:
 It holds no transfer or compute credential and no key to another host. Those
 stay with the conductor, which is the only part that starts work.
 
+Its principal holds what an adviser needs and nothing a worker does. It
+reads what every principal reads. It proposes runs and plans and records
+findings on datasets, none of which runs anything. It adopts a proposal only
+at its own beamline, which is the one act that starts work, and a pursuit's
+grant bounds what that adoption may do. It starts, claims, reports and files
+no work, defines no setup or procedure, and starts or funds no pursuit. So
+it never holds more than the beamline it works beside, and the record names
+it apart from the conductor.
+
 Reading equipment is how the agent judges, so it keeps every record read,
 through **a read-only Channel Access gateway**. Writes then happen only
 through the conductor, under the writable list the soft-IOC rule already
@@ -186,6 +195,17 @@ stuck shutter, re-zeroing a motor.
 The agent's account starts with the direct tools CORA cannot yet replace,
 each one listed, and loses each as its bucket covers it. The list is the
 measure of what is left.
+
+| Direct tool | What it is still for | Removed by |
+| --- | --- | --- |
+| The transfer service credential | deleting a failed partial output | a removal route, not yet in the order below |
+| The batch compute credential | the mosaic pipeline; cancelling and resubmitting jobs | steps 3 and 6 |
+| Equipment writes | the detector distance and file numbering | step 7 |
+| A login on a beamline GPU host | a quick slice reconstruction | step 7 |
+
+Transfers are not on it. A move of a path nothing filed brings the path into
+custody against the move, so every transfer can be a move, and the
+transfer credential stays only for the deletion no operation covers yet.
 
 1. The agent's own account and principal, with the remaining direct tools
    listed. Tracing improves on the first day.

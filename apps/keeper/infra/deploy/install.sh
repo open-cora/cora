@@ -56,13 +56,17 @@ JWKS_PORT="${JWKS_PORT:-8081}"
 # That is also why a subject added by hand to identity-providers.json does
 # not survive: issue_tokens.py rewrites the file from this list on every
 # deploy, so a binding not named here is gone at the next one. A new caller
-# belongs in this line and nowhere else.
+# belongs in this line and in the subjects of policy_matrix.py, which a test
+# holds equal: a subject granted there and missing here has no binding.
 #
 # `viewer` reads the event log and nothing else. It is central rather than
 # per beamline, because the log cannot be fenced to one: the three events
 # that name a beamline each open a stream and nothing that follows one names
 # it, so whoever reads the log reads the facility.
-SUBJECTS="${SUBJECTS:-2-bm 7-bm 19-bm 32-id thinker turner viewer admin}"
+#
+# `agent-19-bm` is the program an operator talks to at 19-BM, under a
+# principal of its own so the record can tell its acts from the conductor's.
+SUBJECTS="${SUBJECTS:-2-bm 7-bm 19-bm 32-id thinker turner viewer agent-19-bm admin}"
 
 # A production-tier value, which arms four boot refusals: a real authorize
 # adapter, authenticated callers, a configured policy, and a database role

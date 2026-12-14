@@ -142,6 +142,24 @@ CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
             "MakeProposal",
         )
     ]
+    + [
+        (subject, command)
+        for subject in matrix.AGENTS
+        for command in (
+            "ListExecutions",
+            "GetExecution",
+            "ListDatasets",
+            "GetDataset",
+            "ListProposals",
+            "GetProposal",
+            "ListSetups",
+            "GetSetup",
+            "MakeProposal",
+            "ProposePlan",
+            "AdoptProposal",
+            "RecordDatasetFinding",
+        )
+    ]
 )
 """What each deployed client can call, read from the clients' own sources.
 
@@ -149,6 +167,10 @@ A beamline account runs both a conductor and a reporter, so its row is the
 union of the two. `RegisterDevice` comes from neither: it is the device
 seeding an operator runs by hand with the same token, from the facility
 descriptors that live outside this project.
+
+An agent's row is what it is meant to call rather than what its source
+does, because its source is not in this tree and it has not yet called the
+keeper under its own principal.
 """
 
 EXPECTED_DENIALS: frozenset[tuple[str, str, str | None]] = frozenset(
@@ -171,6 +193,9 @@ readable failure rather than a silent reach.
 
 def _beamline_for(subject: str, command: str) -> str | None:
     """The beamline a call would carry, which is the subject's own or nothing."""
+    if subject in matrix.AGENTS:
+        beamline = matrix.AGENT_BEAMLINES[matrix.AGENTS.index(subject)]
+        return beamline if command in matrix.AGENT_FENCED else None
     return subject if command in matrix.FENCED else None
 
 
