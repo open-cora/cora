@@ -32,6 +32,7 @@ nav:
   - Which client records what: responsibilities.md
   - What a claim can protect: claims.md
   - What breaks, and what the record knows: failure.md
+  - An agent that acts only through the keeper: an-agent-acts-only-through-the-keeper.md
 
 markdown_extensions:
   - admonition
