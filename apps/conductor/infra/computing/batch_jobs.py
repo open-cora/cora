@@ -88,6 +88,37 @@ own node count could spend an allocation while reading like any other
 step, so what a step can spend is bounded by what the deployment set,
 and whose allocation it spends is not a step's to say.
 
+## A setup pins what the job runs, and the job checks it where it runs
+
+A program on a shared file system can be edited by whoever owns it, and
+a setup naming it by path alone would run whatever the path holds that
+day under a revision somebody approved for something else. So a setup
+may hold `script-sha256`, the digest of the program, and `manifest` with
+`manifest-sha256`, a file listing everything the program calls in the
+form `sha256sum` writes, and the digest of that list. The job checks the
+program, then the list, then every file the list names, before the
+program starts, and exits `CHANGED_EXIT` at the first that differs or is
+missing. A path in the list is read beside the list unless it is absolute.
+
+The check runs in the job rather than here for the reason the done
+marker does: the files are on the compute host, and a check made before
+submitting would be stale by the time a queued job ran. A changed file
+fails with no kind and a reason beginning `CHANGED`, because nothing an
+agent may do on its own cures it. What cures it is a person reading the
+change and writing a new revision of the setup with the new digests.
+
+Which setups must pin, and that a step may not override a pin, is the
+setup register's to hold, because a profile cannot tell a setup a person
+wrote from an override an agent asked for.
+
+## Settings named like shell variables reach the program as variables
+
+A batch script takes what it is told through its environment, as `qsub
+-v` hands it, rather than on a command line. A setting whose name is
+spelled like a shell variable, in capitals, digits and underscores, is
+set in the job's environment and not passed as an argument, and the two
+variables the step's paths travel in may not be named that way.
+
 ## Why a job that completed is not always a job that finished
 
 The job that shaped this is resumable. Every step of it skips work
@@ -102,9 +133,9 @@ needs the facility's file reading.
 
 A job that exits `UNFINISHED_EXIT`, and one whose walltime ran out, fails
 with a reason beginning `UNFINISHED`, which says the same job submitted
-again would carry on from where it stopped. It is not one of the three
-failure kinds, because those are shared with whatever reads a failure and
-adding one is a change of its own; the reason is what tells it apart.
+again would carry on from where it stopped. It is none of the failure
+kinds, because those are shared with whatever reads a failure and adding
+one is a change of its own; the reason is what tells it apart.
 
 ## Why the output folder is not refused when it holds something
 
@@ -155,6 +186,7 @@ first real submission is what checks the rest.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import time
 import tomllib
@@ -281,8 +313,31 @@ DONE_MARKER: Final = "done-marker"
 DONE_TEXT: Final = "done-text"
 """Settings the job reads rather than the program: its size, and how it knows it finished."""
 
-RESERVED: Final = frozenset({SCRIPT, NODES, WALLTIME, DONE_MARKER, DONE_TEXT})
+SCRIPT_DIGEST: Final = "script-sha256"
+MANIFEST: Final = "manifest"
+MANIFEST_DIGEST: Final = "manifest-sha256"
+"""Settings pinning what a job runs: the program's digest, and a list of what it calls."""
+
+RESERVED: Final = frozenset(
+    {SCRIPT, NODES, WALLTIME, DONE_MARKER, DONE_TEXT, SCRIPT_DIGEST, MANIFEST, MANIFEST_DIGEST}
+)
 """The settings never handed to the program as arguments."""
+
+DIGEST: Final = re.compile(r"[a-f0-9]{64}")
+"""A sha256 digest as `sha256sum` writes one."""
+
+VARIABLE_NAME: Final = re.compile(r"[A-Z][A-Z0-9_]*")
+"""A setting spelled like this is set in the job's environment rather than passed as an argument."""
+
+CHANGED_EXIT: Final = 77
+"""What a job exits with when a file its setup pins differs from its digest or is missing.
+
+The conventional code for a permission refused, chosen so a program is
+unlikely to use it for anything else.
+"""
+
+CHANGED: Final = "changed"
+"""How the reason for a job whose pinned files changed begins."""
 
 DEFAULT_DONE_TEXT: Final = "done"
 
@@ -510,17 +565,29 @@ class IriJobs:
         nodes = self._within_ceiling(settings, NODES, self.nodes)
         walltime = self._within_ceiling(settings, WALLTIME, self.walltime)
         argv = [script]
+        environment = {INPUT_VARIABLE: source_path, OUTPUT_VARIABLE: output_path}
         for flag, value in settings.items():
-            if flag not in RESERVED:
+            if flag in RESERVED:
+                continue
+            if VARIABLE_NAME.fullmatch(str(flag)):
+                if flag in (INPUT_VARIABLE, OUTPUT_VARIABLE):
+                    raise ProcessRefusedError(
+                        f"a batch job's setup may not set {flag!r}, which carries a path of "
+                        f"the step's own"
+                    )
+                environment[str(flag)] = _as_token(value)
+            else:
                 argv += ["--" + str(flag).lstrip("-"), _as_token(value)]
         out = output_path.rstrip("/")
+        checks = _pins(script, settings)
         command = " ".join(
             (
                 "mkdir -p",
                 shlex.quote(out),
                 "&& cd",
                 shlex.quote(out),
-                "&&",
+                "|| exit;" if checks else "&&",
+                *checks,
                 *(shlex.quote(token) for token in argv),
                 f">{STDOUT_NAME} 2>{STDERR_NAME}",
             )
@@ -540,7 +607,7 @@ class IriJobs:
             "name": label.replace(" ", "-") if label else UNNAMED_JOB,
             "executable": "/bin/bash",
             "arguments": ["-lc", command],
-            "environment": {INPUT_VARIABLE: source_path, OUTPUT_VARIABLE: output_path},
+            "environment": environment,
             "stdout_path": f"{out}/{SCHEDULER_STDOUT_NAME}",
             "stderr_path": f"{out}/{SCHEDULER_STDERR_NAME}",
             "resources": {"node_count": nodes},
@@ -604,6 +671,53 @@ class IriJobs:
         return {"Authorization": f"Bearer {token}"}
 
 
+def _pins(script: str, settings: Mapping[str, object]) -> list[str]:
+    """The checks a job makes of what its setup pins, each ending the command it is.
+
+    Refused before anything is asked when a pin is malformed, or names a
+    list without the digest that holds it, or a digest without its list,
+    since a half pin pins nothing and a malformed one fails every run.
+    """
+    checks: list[str] = []
+    digest = settings.get(SCRIPT_DIGEST)
+    if digest is not None:
+        checks.append(_matches(str(digest), shlex.quote(script)))
+    manifest = settings.get(MANIFEST)
+    listed = settings.get(MANIFEST_DIGEST)
+    if (manifest is None) != (listed is None):
+        raise ProcessRefusedError(
+            f"a batch job's setup pins a list of what its program calls with both {MANIFEST!r} "
+            f"and {MANIFEST_DIGEST!r}, and this one gives only one of them"
+        )
+    if manifest is not None:
+        if not isinstance(manifest, str) or not manifest.startswith("/"):
+            raise ProcessRefusedError(
+                f"a batch job's setup names its list in {MANIFEST!r} as an absolute path on the "
+                f"compute host, and this one gives {manifest!r}"
+            )
+        where = shlex.quote(manifest)
+        beside = shlex.quote(manifest.rsplit("/", 1)[0] or "/")
+        checks.append(_matches(str(listed), where))
+        checks.append(
+            f"( cd {beside} && while read -r want name; do name=${{name#\\*}}; "
+            f'[ "$(sha256sum < "$name" 2>/dev/null | cut -c1-64)" = "$want" ] || exit 1; '
+            f"done < {where} ) || exit {CHANGED_EXIT};"
+        )
+    return checks
+
+
+def _matches(digest: str, path: str) -> str:
+    """One pinned file's check, exiting `CHANGED_EXIT` when it differs or is missing."""
+    if not DIGEST.fullmatch(digest):
+        raise ProcessRefusedError(
+            f"a batch job's setup pins a file by its sha256 digest, 64 lowercase hex digits, "
+            f"and this one gives {digest!r}"
+        )
+    return (
+        f'[ "$(sha256sum < {path} 2>/dev/null | cut -c1-64)" = {digest} ] || exit {CHANGED_EXIT};'
+    )
+
+
 def said_of(job: Mapping[str, Any]) -> Said:
     """What a job document says, in the words a walk reads.
 
@@ -620,6 +734,12 @@ def said_of(job: Mapping[str, Any]) -> Said:
         why = _why(state, code, str(status.get("message") or ""))
         if code in (UNFINISHED_EXIT, WALLTIME_EXIT):
             return Said(FAILED, f"{UNFINISHED}, the same job submitted again carries on: {why}")
+        if code == CHANGED_EXIT:
+            return Said(
+                FAILED,
+                f"{CHANGED}, a file the setup pins differs from its digest, so the program "
+                f"did not run and a person has to approve the change: {why}",
+            )
         kind = PLACE_UNAVAILABLE if code in SCHEDULER_START_FAILURES else ""
         return Said(FAILED, why, kind)
     return Said(state or "new")

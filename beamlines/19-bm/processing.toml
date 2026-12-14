@@ -13,6 +13,14 @@
 # minimum, a maximum, the allowed values, a pattern or a unit. A setting's
 # type is worked out from its value.
 #
+# A setup for the batch job profile may pin what it runs: script-sha256
+# is the program's digest, and manifest with manifest-sha256 names a list
+# of what the program calls, as sha256sum writes one, and that list's
+# digest. The job checks them on the compute host and runs nothing when a
+# file differs, so a changed program is a new revision somebody approved.
+# beamlines/tests holds a pinning setup's program and each pin to exactly
+# one allowed value, because a pin a step could override pins nothing.
+#
 # tomocupy-19bm is the house settings 19-BM reconstructed with before it
 # processed by place, transcribed from the facility's own wrapper. The
 # wrapper was tuned on the monet data from 7-BM, so its physics are
@@ -102,6 +110,10 @@
 # under the job folder of the person who writes these programs, no path
 # segment may begin with a dot, so none can climb out of it, and the size
 # stays within the unit's ceilings of 32 nodes and an hour.
+#
+# It pins nothing, so it runs whatever the named path holds when the job
+# starts. A setup that pins the program and the code it calls is what a
+# person approves once and an agent may then run without asking again.
 #
 # The default script names no file on purpose. A step that forgets to
 # override it is a job that fails at the compute host within seconds of

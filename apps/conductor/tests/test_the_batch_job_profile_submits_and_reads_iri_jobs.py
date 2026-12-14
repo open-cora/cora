@@ -517,3 +517,140 @@ def test_the_rendered_job_exits_unfinished_unless_its_marker_says_done(
     ran = subprocess.run(["/bin/bash", "-c", spec["arguments"][1]], check=False)
 
     assert ran.returncode == expected
+
+
+def _digest(path: Any) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _ran(spec: Any) -> int:
+    """The command a job runs, run here under bash in the environment the job is given."""
+    import os
+    import subprocess
+
+    given = {**os.environ, **spec["environment"]}
+    command = spec["arguments"][1]
+    return subprocess.run(["/bin/bash", "-c", command], check=False, env=given).returncode
+
+
+@pytest.fixture
+def pinned(tmp_path: Any) -> dict[str, Any]:
+    """A program that leaves a mark when it runs, the code it calls, and a list pinning it."""
+    code = tmp_path / "code"
+    code.mkdir()
+    (code / "steps.sh").write_text("echo steps\n", encoding="utf-8")
+    (code / "driver.py").write_text("print('driver')\n", encoding="utf-8")
+    script = tmp_path / "run_levels.pbs"
+    script.write_text("#!/bin/bash\necho ran > ran.mark\n", encoding="utf-8")
+    script.chmod(0o755)
+    manifest = code / "pins.sha256"
+    manifest.write_text(
+        f"{_digest(code / 'steps.sh')}  steps.sh\n"
+        f"{_digest(code / 'driver.py')} *{code}/driver.py\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "analysis"
+    return {
+        "code": code,
+        "script": script,
+        "manifest": manifest,
+        "output": output,
+        "settings": {
+            "script": str(script),
+            "script-sha256": _digest(script),
+            "manifest": str(manifest),
+            "manifest-sha256": _digest(manifest),
+        },
+    }
+
+
+def test_a_job_whose_pinned_files_are_unchanged_runs_its_program(
+    profile: Any, pinned: dict[str, Any]
+) -> None:
+    spec = _spec(profile, pinned["settings"], f"{pinned['output']}/")
+
+    assert _ran(spec) == 0
+    assert (pinned["output"] / "ran.mark").is_file()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "the program edited",
+        "a listed file edited",
+        "a listed file gone",
+        "a pin dropped from the list",
+    ],
+)
+def test_a_job_whose_pinned_files_changed_exits_changed_without_running_its_program(
+    profile: Any, pinned: dict[str, Any], change: str
+) -> None:
+    spec = _spec(profile, pinned["settings"], f"{pinned['output']}/")
+    if change == "the program edited":
+        pinned["script"].write_text("#!/bin/bash\necho edited > ran.mark\n", encoding="utf-8")
+    elif change == "a listed file edited":
+        (pinned["code"] / "steps.sh").write_text("echo other steps\n", encoding="utf-8")
+    elif change == "a listed file gone":
+        (pinned["code"] / "driver.py").unlink()
+    else:
+        first = pinned["manifest"].read_text(encoding="utf-8").splitlines()[0]
+        pinned["manifest"].write_text(first + "\n", encoding="utf-8")
+        (pinned["code"] / "driver.py").write_text("print('unpinned')\n", encoding="utf-8")
+
+    assert _ran(spec) == 77
+    assert not (pinned["output"] / "ran.mark").exists()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"script-sha256": "ABC"},
+        {"script-sha256": "0" * 63},
+        {"manifest": "/project/code/pins.sha256"},
+        {"manifest-sha256": "0" * 64},
+        {"manifest": "pins.sha256", "manifest-sha256": "0" * 64},
+    ],
+)
+def test_a_malformed_or_half_pin_is_refused_before_anything_is_asked(
+    profile: Any, settings: dict[str, object]
+) -> None:
+    with pytest.raises(ProcessRefusedError):
+        _spec(profile, {"script": SCRIPT, **settings})
+
+
+def test_a_job_whose_pinned_files_changed_fails_saying_a_person_has_to_approve(
+    profile: Any,
+) -> None:
+    client = _Client(
+        gets=[_Answer(200, {"id": JOB, "status": {"state": "completed", "exit_code": 77}})]
+    )
+
+    said = _jobs(profile, client).state(f"iri|{RESOURCE}|{JOB}")
+
+    assert (said.state, said.kind) == (FAILED, "")
+    assert said.detail.startswith("changed")
+
+
+def test_a_setting_named_like_a_shell_variable_reaches_the_program_in_its_environment(
+    profile: Any, tmp_path: Any
+) -> None:
+    script = tmp_path / "run_levels.pbs"
+    script.write_text('#!/bin/bash\necho "$RUN_LEVELS $NLV $#" > seen\n', encoding="utf-8")
+    script.chmod(0o755)
+    output = tmp_path / "analysis"
+    spec = _spec(profile, {"script": str(script), "RUN_LEVELS": "1-5", "NLV": 5}, f"{output}/")
+
+    assert _ran(spec) == 0
+    assert (output / "seen").read_text(encoding="utf-8") == "1-5 5 0\n"
+    assert spec["environment"]["RUN_LEVELS"] == "1-5"
+    assert "RUN_LEVELS" not in spec["arguments"][1]
+
+
+@pytest.mark.parametrize("name", ["CORA_INPUT_PATH", "CORA_OUTPUT_PATH"])
+def test_a_setting_naming_a_variable_the_steps_paths_travel_in_is_refused(
+    profile: Any, name: str
+) -> None:
+    with pytest.raises(ProcessRefusedError, match=name):
+        _spec(profile, {"script": SCRIPT, name: "/elsewhere"})

@@ -241,6 +241,36 @@ scheduler's copy of everything the shell around the program said, to
 `pbs.out` and `pbs.err` beside them. The facility refuses a job naming no
 stdout path, though its published schema marks none required.
 
+A setting whose name is spelled like a shell variable, in capitals, digits
+and underscores, is set in the job's environment instead, which is how a
+batch script takes what `qsub -v` would hand it: `RUN_LEVELS = "1-5"` in a
+setup is `RUN_LEVELS=1-5` to the program. The two variables the step's
+paths travel in may not be set that way.
+
+### A setup pins what the job runs
+
+A program on a shared file system can be edited by whoever owns it, so a
+setup naming one by path alone runs whatever the path holds on the day.
+A setup may hold `script-sha256`, the program's digest, and `manifest`
+with `manifest-sha256`: a file listing everything the program calls, in
+the form `sha256sum` writes, and that list's digest. The job checks the
+program, the list and every file it names before the program starts, on
+the compute host where the files are, and exits 77 at the first that
+differs or is missing, with nothing run. That fails with no kind and a
+reason beginning `changed`, because the cure is a person reading the change
+and writing a new revision of the setup with the new digests. A path in
+the list is read beside the list unless it is absolute, so one written as
+
+```sh
+cd /eagle/<project>/<code> && sha256sum levels_steps.sh tiles_driver.py combine_tile.py > pins.sha256
+```
+
+is a list as it stands. A pin a step could override would pin nothing, so
+the setup register refuses a pinning setup whose bounds let a step change
+its program or any of its pins.
+
+### The mosaic job's folders
+
 The mosaic job takes no arguments and sets its folders in variables at
 its top, so for it the setup names only the program, its size and its
 done marker, and the step's input and output are what the record says it
@@ -259,8 +289,8 @@ program exits 0, and exit 75 unless it holds `done-text` (`done` by
 default). A job that exits 75, and one whose walltime ran out, which PBS
 reports as exit -29, fails with a reason beginning `unfinished`, so a
 person or an agent reading it knows the same job submitted again carries
-on. It carries none of the three failure kinds, because those are shared
-with everything that reads a failure, and a fourth is a change of its own.
+on. It carries none of the failure kinds, because those are shared with
+everything that reads a failure, and adding one is a change of its own.
 
 A place and a setup for the mosaic job would look like this, the place in
 the unit and the setup held in the keeper:
@@ -289,6 +319,7 @@ input such as `2026-12/<experiment>/data/` and an output such as
 | the token store has no token, or the facility answers 401 or 403 | access refused |
 | the job stopped with exit -1 or -2 | place unavailable: PBS could not start it |
 | the job stopped with exit 75 or -29 | failed, with no kind, its reason beginning `unfinished` |
+| the job stopped with exit 77 | failed, with no kind, its reason beginning `changed`: a pinned file differs |
 | the job ran and exited non-zero otherwise, `failed`, or was `canceled` | failed, with no kind |
 | the job `completed` with exit code 0, or with none | succeeded |
 | anything else, `held` included | still going, and handed off once the bound runs out |
