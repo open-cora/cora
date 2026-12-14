@@ -619,6 +619,25 @@ class HttpPlacing:
             occurred_at=None,
         )
 
+    def entered(self, move: Move, held_at: str) -> UUID:
+        """Record data custody did not hold, against the move that carried it.
+
+        The registration `produced` makes, against the move's step and at
+        the place address the move took the data from, so the arrival that
+        follows is recorded like any other. Keyed on the step and that
+        address, a redelivered registration comes back holding the same id.
+        """
+        return _register_dataset(
+            self._http,
+            self._base_url,
+            self._token,
+            scheme=PLACE_SCHEME,
+            execution_id=move.execution_id,
+            step_id=move.step_id,
+            value=held_at,
+            occurred_at=None,
+        )
+
     def filed(self, step_id: UUID) -> list[tuple[UUID, tuple[tuple[str, str], ...]]]:
         """Every dataset filed against one step, with every address each holds, page by page."""
         found: list[tuple[UUID, tuple[tuple[str, str], ...]]] = []

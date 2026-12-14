@@ -162,8 +162,10 @@ path, so a file no run produced moves and leaves no trace. It already
 handles the same situation for a process, registering the output folder as a
 dataset against the step that wrote it, in
 `apps/reporter/src/reporter/placing.py`. A move of an unfiled path gets the
-same treatment: a dataset registered against the move step, at the address
-it arrived at.
+same treatment: a dataset registered against the move step at the address
+it was moved from, which then arrives at the destination like any other. A
+move of a scan whose feed has not filed it yet waits for the filing, so a
+scan is never registered twice.
 
 That registration says what the record actually saw: this file entered
 custody at this step. It claims nothing about how the file was collected,

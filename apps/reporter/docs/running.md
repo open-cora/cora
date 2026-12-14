@@ -125,8 +125,9 @@ walltime, is failed with a reason beginning `unfinished`.
 it a poller accounts for every one its token can read. **`--pause`** is the
 seconds between passes, sixty by default. **`--arrivals`** also records, in
 custody, where each finished collect's scan landed, the dataset each
-finished process wrote and where each finished move's data arrived, which
-the keeper has to grant this principal first. All three are refused
+finished process wrote and where each finished move's data arrived,
+registering against the move any path it carried that custody held nothing
+at, which the keeper has to grant this principal first. All three are refused
 without `--watch`.
 
 A feed and a poller are never one process, and the two together are

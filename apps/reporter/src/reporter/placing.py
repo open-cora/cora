@@ -40,6 +40,26 @@ registering a dataset is not refused the way recording a second address
 is, and every pass meets the same finished processes again. An output
 whose address custody already holds is counted as already recorded.
 
+## A move of data custody does not hold yet
+
+A move carries whatever sits at its path, whether or not anything filed
+it, so a file somebody wrote by hand travels the same way a collected
+scan does. When custody holds nothing under the moved path, the data
+enters custody at the move: a dataset registered against the move's step
+at the place address it was moved from, which then arrives at the
+destination like any other. That says what the record saw, that this
+data entered custody at this step, and nothing about how it was written.
+After it, a pass meeting the same move again finds the dataset and
+counts the arrival as already recorded.
+
+A move out of a folder a finished collect wrote into, while that
+collect's scan is not filed yet, waits instead. A feed files a scan a
+little after it ends, and a move proposed in that gap would otherwise
+register the scan a second time under the move. Once the feed has filed
+it, the move is an ordinary arrival. A folder move under which custody
+already holds some datasets carries those and registers nothing for the
+rest.
+
 ## Where a collect's scan landed
 
 A collect names a place and a folder inside it with the same two
@@ -188,16 +208,18 @@ class Outputs:
 class Arrivals:
     """What one pass over finished moves did.
 
-    `unmatched` are moves custody held nothing under, which is what a
-    first hop looks like when nobody registered where the data started.
-    `failed` carries the move and what refused it, so one refusal does
-    not hide the rest of the pass.
+    `entered` are moves custody held nothing under, whose data entered
+    custody against the move's own step. `waiting` are moves out of a
+    folder whose collect's scan is not filed yet, held back until it is.
+    `failed` carries the move and what refused it, so one refusal does not
+    hide the rest of the pass.
     """
 
     moves: int
     recorded: int
     already: int
-    unmatched: tuple[Move, ...]
+    entered: tuple[Move, ...]
+    waiting: tuple[Move, ...]
     failed: tuple[tuple[Move, str], ...]
 
 
@@ -219,6 +241,10 @@ class Placing(Protocol):
 
     def produced(self, output: Output, held_at: str) -> UUID:
         """Record the dataset a process wrote at a place address, and return its id."""
+        ...
+
+    def entered(self, move: Move, held_at: str) -> UUID:
+        """Record data custody did not hold, at the address it was moved from, against the move."""
         ...
 
     def filed(self, step_id: UUID) -> Sequence[tuple[UUID, Sequence[tuple[str, str]]]]:
@@ -275,15 +301,30 @@ def inside(held: str, move: Move) -> str | None:
     return path if path == move.path else None
 
 
-def record_arrivals(moves: Iterable[Move], placing: Placing) -> Arrivals:
+def awaits(move: Move, collect: Collect) -> bool:
+    """Whether a move reaches into the folder a collect wrote, or holds that folder whole."""
+    if move.origin != collect.place:
+        return False
+    if move.path.startswith(collect.path):
+        return True
+    return move.path.endswith("/") and collect.path.startswith(move.path)
+
+
+def record_arrivals(
+    moves: Iterable[Move], placing: Placing, unfiled: Iterable[Collect] = ()
+) -> Arrivals:
     """Record every dataset each finished move carried at the place it reached.
 
-    Each move is handled on its own. One that raises is reported and the
-    pass goes on, because a refusal for one dataset says nothing about
-    the next move's.
+    A move custody held nothing under brings its data into custody first,
+    unless it reaches into the folder of one of the `unfiled` collects, in
+    which case it waits for that scan to be filed. Each move is handled on
+    its own. One that raises is reported and the pass goes on, because a
+    refusal for one dataset says nothing about the next move's.
     """
+    pending = tuple(unfiled)
     counted = recorded = already = 0
-    unmatched: list[Move] = []
+    entered: list[Move] = []
+    waiting: list[Move] = []
     failed: list[tuple[Move, str]] = []
     for move in moves:
         counted += 1
@@ -294,8 +335,11 @@ def record_arrivals(moves: Iterable[Move], placing: Placing) -> Arrivals:
                 if (path := inside(held, move)) is not None
             ]
             if not carried:
-                unmatched.append(move)
-                continue
+                if any(awaits(move, collect) for collect in pending):
+                    waiting.append(move)
+                    continue
+                carried = [(placing.entered(move, address(move.origin, move.path)), move.path)]
+                entered.append(move)
             for dataset_id, path in carried:
                 if placing.arrived(dataset_id, address(move.destination, path), move):
                     recorded += 1
@@ -307,7 +351,8 @@ def record_arrivals(moves: Iterable[Move], placing: Placing) -> Arrivals:
         moves=counted,
         recorded=recorded,
         already=already,
-        unmatched=tuple(unmatched),
+        entered=tuple(entered),
+        waiting=tuple(waiting),
         failed=tuple(failed),
     )
 
@@ -425,6 +470,7 @@ __all__ = [
     "Placements",
     "Placing",
     "address",
+    "awaits",
     "inside",
     "landed",
     "place_address",
