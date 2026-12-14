@@ -24,6 +24,24 @@ the walk starts after the last step reported. So continuing a parked walk
 is not a mode of this loop. It is the next assignment, carrying where to
 start.
 
+## Stopping work comes in the same way, between two asks
+
+Somebody may ask the record to stop work a parked walk is waiting on. A
+conductor given a `Stopping` seam reads those requests at the top of
+every turn, before it asks for work, and hands each to the engine that
+ran the step. It asks the far side once per request and remembers that
+in memory only: whether the far side took it can be read back from the
+far side, and how the work ended reaches the record from whatever
+watches it, which makes the execution ready, and the walk taken back
+closes with the rest skipped. A request this conductor's engines do not
+run belongs to another conductor at the beamline and is left to it. One
+the far side could not be asked about is asked again next turn, and one
+the engine cannot act on at all is said once and dropped.
+
+So a request lands within one held wait at an idle beamline, and after
+the walk in progress at a busy one. A walk is short beside the work that
+gets handed off, which is what a request to stop is about.
+
 ## Why this is not in `conduct`
 
 A walk is of one procedure and ends. This does not end, and between two
@@ -107,13 +125,13 @@ from typing import TYPE_CHECKING, Final
 from conductor.claims import Ledger
 from conductor.conduct import Walk, conduct
 from conductor.outcomes import Broke
-from conductor.seams import Citation
+from conductor.seams import Citation, StopNotOfferedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from conductor.outcomes import Outcome
-    from conductor.seams import Assignment, Reporting, Running, Tasking
+    from conductor.seams import Assignment, Reporting, Running, Stopping, Tasking
 
 DEFAULT_WAIT_SECONDS: Final = 30.0
 """How long one request to the keeper may be held open before it answers empty.
@@ -145,6 +163,7 @@ def serve(
     wait: float = DEFAULT_WAIT_SECONDS,
     backoff: float = DEFAULT_BACKOFF_SECONDS,
     ledger: Ledger | None = None,
+    stopping: Stopping | None = None,
     keep_going: Callable[[], bool] = lambda: True,
     pause: Callable[[float], None] = time.sleep,
     note: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
@@ -174,6 +193,11 @@ def serve(
     them. One made here is right for the ordinary case of a process that
     walks one procedure at a time.
 
+    `stopping` is what asks for handed-off work to be stopped, and a
+    conductor given none never reads a request to. Passed apart from
+    `running` for the reason `runs` is: a deployment's entrypoint hands
+    the same `Repertoire` to both.
+
     `pause` and `note` are parameters because a test asserting on a
     backoff should not spend it, and because where a daemon's messages go
     is a deployment's choice. This package still has no logging, and a
@@ -184,10 +208,13 @@ def serve(
     `seams` holds the argument for the seam this no longer has.
     """
     book = ledger if ledger is not None else Ledger()
+    asked: set[tuple[str, str]] = set()
     note(f"asking for work at {beamline}")
 
     while keep_going():
         try:
+            if stopping is not None:
+                _stop_what_was_asked(tasking, beamline, runs, stopping, asked, note)
             assignment = tasking.take(beamline, runs, wait)
             if assignment is None:
                 continue
@@ -208,6 +235,33 @@ def serve(
             pause(backoff)
 
     note(f"stopped asking for work at {beamline}")
+
+
+def _stop_what_was_asked(
+    tasking: Tasking,
+    beamline: str,
+    runs: frozenset[str],
+    stopping: Stopping,
+    asked: set[tuple[str, str]],
+    note: Callable[[str], None],
+) -> None:
+    """Hand each new request to stop work at this beamline to the engine that ran it.
+
+    A far side that could not be asked raises out of here, into the
+    loop's one policy, and the request is asked again next turn because
+    it was not remembered. The module docstring holds the rest.
+    """
+    for cancel in tasking.cancellations(beamline):
+        request = (cancel.execution_id, cancel.step_id)
+        if request in asked or cancel.routine not in runs:
+            continue
+        try:
+            stopping.stop(cancel.routine, cancel.reference)
+        except StopNotOfferedError as refused:
+            note(f"{cancel.execution_id}: {refused}")
+        else:
+            note(f"{cancel.execution_id}: asked for {cancel.reference} to be stopped")
+        asked.add(request)
 
 
 @dataclass(frozen=True, slots=True)

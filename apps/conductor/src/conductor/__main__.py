@@ -123,6 +123,7 @@ def main(
                 running=repertoire,
                 runs=repertoire.runs,
                 wait=arguments.wait,
+                stopping=repertoire,
                 keep_going=keep_going,
             )
         except KeyboardInterrupt:

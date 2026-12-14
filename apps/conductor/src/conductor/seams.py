@@ -1,4 +1,4 @@
-"""The three outward seams, named for what a conductor does through them.
+"""The four outward seams, named for what a conductor does through them.
 
 A seam is a Protocol here and an adapter under `conductor.adapters`, so
 which control library, which engine and which system of record a
@@ -11,8 +11,9 @@ suffix for that reason.
 ## Named for the need, not for what answers it
 
 Each name says what this package does through the seam. `Running`
-hands a routine over, `Tasking` gets work this beamline owns, and
-`Reporting` says how that work went.
+hands a routine over, `Tasking` gets work this beamline owns, `Reporting`
+says how that work went, and `Stopping` asks for work a step handed off
+to be stopped.
 
 A name that says what is on the other side cannot be wrong in a useful
 way, because anything over there is a control system of some sort, or an
@@ -24,6 +25,23 @@ doing it, which is the property worth having.
 under pressure rather than designed: handing a walk the whole record
 would have handed it two verbs it must never call. The other two are
 that reasoning applied on purpose.
+
+## Why stopping is a seam beside running rather than a verb on it
+
+Most engines have nothing to stop. A routine that sets a record or drives
+a scan finishes inside its step, so nothing it started outlives the walk,
+and a verb every engine had to answer would be answered almost
+everywhere with a refusal. Only an engine that hands work off leaves
+something running that this system cannot see, and only that engine
+holds the credential that can reach it. So stopping is a seam of its
+own, `Repertoire` routes it by routine the way it routes a run, and an
+engine that does not offer it is refused with `StopNotOfferedError`
+rather than made to pretend.
+
+The request to stop comes from the record, as work does, through
+`Tasking.cancellations`. Nothing records that this asked: whether the far
+side took the request can be read back from it, and how the work ended
+reaches the record from whatever watches it, as it always did.
 
 ## Why there is no seam of its own for writing a record
 
@@ -393,6 +411,20 @@ class BeamLostError(RuntimeError):
     """
 
 
+class StopNotOfferedError(RuntimeError):
+    """The engine behind a routine has no way to stop work it handed off.
+
+    Raised rather than ignored, because a request to stop that went
+    nowhere and one that reached the far side read the same in a log
+    otherwise. The intake asks once and does not ask again, since nothing
+    about the engine changes between one turn and the next.
+    """
+
+    def __init__(self, routine: str, why: str) -> None:
+        self.routine = routine
+        super().__init__(f"work handed off by {routine!r} cannot be stopped from here: {why}")
+
+
 FAILURE_KINDS: Final[Mapping[str, type[RuntimeError]]] = MappingProxyType(
     {
         PLACE_UNAVAILABLE: PlaceUnavailableError,
@@ -443,6 +475,23 @@ class Assignment:
     stopped: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Cancellation:
+    """Work a step handed off that somebody asked the record to have stopped.
+
+    What `Tasking.cancellations` hands back. The routine is the one the
+    step ran, which is how `Stopping` finds the engine that holds the
+    work, and the reference is what that engine called the work when it
+    handed it off. The two ids name the request, so a conductor asks the
+    far side once for each.
+    """
+
+    execution_id: str
+    step_id: str
+    routine: str
+    reference: str
+
+
 @runtime_checkable
 class Running(Protocol):
     """Handing a whole routine to an engine, and hearing how it went."""
@@ -456,6 +505,25 @@ class Running(Protocol):
         worse than one carrying none: the first is read as a report this
         system is owed and the second as work somebody ran by hand,
         which is what it was.
+        """
+        ...
+
+
+@runtime_checkable
+class Stopping(Protocol):
+    """Asking the engine that handed work off to have it stopped."""
+
+    def stop(self, routine: str, reference: str) -> None:
+        """Ask the far side to stop the work the reference names.
+
+        Returns once the far side took the request, which is not the work
+        having stopped: a batch job leaves a queue at once, a running one
+        when its scheduler gets to it, and work can finish before the
+        request lands. How it ended is reported by whatever watches it.
+
+        Raises `StopNotOfferedError` when the engine behind the routine
+        cannot stop work at all, and anything else when the far side
+        could not be asked, which is worth asking again.
         """
         ...
 
@@ -564,6 +632,18 @@ class Tasking(Protocol):
         """
         ...
 
+    def cancellations(self, beamline: str) -> Sequence[Cancellation]:
+        """Every request at this beamline to stop work a step handed off, not yet ended.
+
+        Answered at once rather than held, because it is asked between two
+        held requests for work, and a request to stop lands at the next of
+        those: within one held wait for an idle conductor, and after the
+        walk in progress for a busy one. Requests the work's engine has
+        already reported an ending for are left out, since there is
+        nothing left to stop, and so are executions no longer parked.
+        """
+        ...
+
     def claim(self, execution_id: str) -> Reporting | None:
         """Take that execution, and get back the way to report on it.
 
@@ -585,6 +665,7 @@ __all__ = [
     "AccessRefusedError",
     "Assignment",
     "BeamLostError",
+    "Cancellation",
     "Citation",
     "InputUnusableError",
     "NoAnswerError",
@@ -595,6 +676,8 @@ __all__ = [
     "RoutineNotRunHereError",
     "Running",
     "Said",
+    "StopNotOfferedError",
+    "Stopping",
     "Tasking",
     "WorkHandedOffError",
 ]

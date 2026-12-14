@@ -35,6 +35,9 @@ from keeper.execution.features.list_steps_without_datasets import (
 from keeper.execution.features.park_execution import tool as park_execution_tool
 from keeper.execution.features.report_step import tool as report_step_tool
 from keeper.execution.features.report_step_run import tool as report_step_run_tool
+from keeper.execution.features.request_execution_cancellation import (
+    tool as request_execution_cancellation_tool,
+)
 from keeper.execution.features.retire_operation import tool as retire_operation_tool
 from keeper.execution.features.retire_procedure import tool as retire_procedure_tool
 from keeper.execution.features.revise_setup import tool as revise_setup_tool
@@ -122,6 +125,10 @@ def register_execution_tools(
     park_execution_tool.register(
         mcp,
         get_handler=lambda: get_handlers().park_execution,
+    )
+    request_execution_cancellation_tool.register(
+        mcp,
+        get_handler=lambda: get_handlers().request_execution_cancellation,
     )
     end_execution_tool.register(
         mcp,

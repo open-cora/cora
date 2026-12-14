@@ -222,6 +222,7 @@ def test_the_execution_response_carries_exactly_the_fields_an_execution_has(
         "engine_state",
         "cause",
         "setup",
+        "cancel_requested",
     }
 
 

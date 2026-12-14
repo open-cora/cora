@@ -86,6 +86,11 @@ it: a walk that stopped waiting is a fact about this process rather than
 about the work. So the task id goes out as a handoff and the step ends
 there.
 
+Somebody asking the record to stop it is a fact about the work, and
+`stop` is how that reaches the service: given a transfer side that can
+cancel, it cancels the task the reference names. A deployment whose side
+cannot is refused with `StopNotOfferedError`.
+
 A transfer the service reports as failed is different and raises, because
 the far side has finished and said no. When it also said what sort of no,
 a place that cannot take the data, a source that is not there, or an
@@ -115,6 +120,7 @@ from conductor.seams import (
     Ran,
     RoutineNotRunHereError,
     Said,
+    StopNotOfferedError,
     WorkHandedOffError,
 )
 
@@ -369,6 +375,20 @@ class Transferring(Protocol):
         ...
 
 
+@runtime_checkable
+class Cancelling(Protocol):
+    """Asking the far side to stop a move it was given.
+
+    Apart from `Transferring`, because a deployment can move data without
+    being able to stop a move, and one that cannot is told so by `stop`
+    rather than made to write a method that refuses.
+    """
+
+    def cancel(self, reference: str) -> None:
+        """Ask the far side to stop the work the reference names."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class GlobusMove:
     """Moves one file or folder between two named places, and says where the work went.
@@ -404,6 +424,14 @@ class GlobusMove:
         if said.state == FAILED:
             raise _refused(routine, reference, said)
         return Ran(cites=cites, engine_reference=reference, said=said.state)
+
+    def stop(self, routine: str, reference: str) -> None:
+        """Ask the transfer side to stop a move this engine handed off."""
+        if routine not in self.routines:
+            raise UnknownRoutineError(routine, self.routines)
+        if not isinstance(self.transfers, Cancelling):
+            raise StopNotOfferedError(routine, "this deployment's transfer side cannot cancel")
+        self.transfers.cancel(reference)
 
 
 def _within(path: object) -> tuple[str, bool]:
@@ -483,6 +511,7 @@ __all__ = [
     "PATH",
     "SUCCEEDED",
     "TO",
+    "Cancelling",
     "GlobusMove",
     "Item",
     "NoRouteError",

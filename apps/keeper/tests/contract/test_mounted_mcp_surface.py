@@ -87,6 +87,7 @@ TOOLS_A_CLIENT_SHOULD_SEE = frozenset(
         "report_step",
         "report_step_run",
         "park_execution",
+        "request_execution_cancellation",
         "end_execution",
         "get_execution",
         "list_executions",
@@ -1107,6 +1108,14 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
         parked = _call(client, live, "park_execution", execution_id=second)
         while_parked = _call(client, live, "get_execution", execution_id=second)
         handed_off = while_parked["steps"][0]["step_id"]
+        cancelling = _call(
+            client,
+            live,
+            "request_execution_cancellation",
+            execution_id=second,
+            step_id=handed_off,
+        )
+        once_asked = _call(client, live, "get_execution", execution_id=second)
         for reported in ("Started", "Completed"):
             _call(
                 client,
@@ -1314,6 +1323,14 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
     ), (
         "a walk that stops at handed-off work waits rather than ends, becomes ready "
         "on the watcher's ending for that step, and is taken back by a claim"
+    )
+    assert cancelling == {"execution_id": second, "step_id": handed_off}
+    assert (once_asked["status"], once_asked["steps"][0]["cancel_requested"]) == (
+        "Parked",
+        True,
+    ), (
+        "a request to cancel marks the step it names and leaves the execution parked, "
+        "because asking is not stopping and the work's engine has not reported yet"
     )
     assert [step["outcome"] for step in while_parked["steps"]] == ["HandedOff", None, None], (
         "the steps after a parked step carry no outcome, because nothing has reached "

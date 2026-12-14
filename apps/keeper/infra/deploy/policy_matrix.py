@@ -21,16 +21,17 @@ plus an administrator that runs nothing. Three bands:
     open writes  per role, no beamline
     fenced       per role, AT one named beamline
 
-Only seven commands are fenced, because only seven handlers pass a beamline to
-`authorize`. Five carry it on the command; retiring a procedure and revising a
-setup read it off the record first, because the beamline each belongs to is
-written there and nowhere else. The other write slices resolve a beamline by
-reading a sibling aggregate and authorize before that read, so a permission for
-them cannot say where yet. `tests/architecture/test_beamline_commands_are_scoped.py`
-names both kinds. Treating the fence as complete would be the dangerous
+Only eight commands are fenced, because only eight handlers pass a beamline to
+`authorize`. Five carry it on the command; cancelling a step, retiring a
+procedure and revising a setup read it off the record first, because the
+beamline each belongs to is written there and nowhere else. The other write
+slices resolve a beamline by reading a sibling aggregate and authorize before
+that read, so a permission for them cannot say where yet.
+`tests/architecture/test_beamline_commands_are_scoped.py` names both kinds.
+Treating the fence as complete would be the dangerous
 misreading: it confines who may define a procedure, retire one, define or
-revise a setup, register a device, start a pursuit and adopt a proposal, and it
-does not confine who may dispatch an execution.
+revise a setup, register a device, start a pursuit, adopt a proposal and cancel
+a step, and it does not confine who may dispatch an execution.
 
 ## Why retiring an operation is the administrator's
 
@@ -196,6 +197,7 @@ filter in `keeper.api.event_log`.
 
 FENCED: tuple[str, ...] = (
     "AdoptProposal",
+    "RequestExecutionCancellation",
     "DefineProcedure",
     "DefineSetup",
     "RegisterDevice",
@@ -203,11 +205,11 @@ FENCED: tuple[str, ...] = (
     "ReviseSetup",
     "StartPursuit",
 )
-"""The seven commands whose handler passes a beamline to `authorize`.
+"""The eight commands whose handler passes a beamline to `authorize`.
 
-`RetireProcedure` and `ReviseSetup` are the two whose command carries no
-beamline: each handler reads the record and asks about the beamline written
-on it. A grant here is the same either way, one per beamline at that
+`RequestExecutionCancellation`, `RetireProcedure` and `ReviseSetup` are the
+three whose command carries no beamline: each handler reads the record and
+asks about the beamline written on it. A grant here is the same either way, one per beamline at that
 beamline, so a beamline account may write its own setups and nobody else's.
 """
 
@@ -311,11 +313,17 @@ authors it. It starts, charges, resumes and withdraws no pursuit, for the
 turner's reason.
 """
 
-AGENT_FENCED: tuple[str, ...] = ("AdoptProposal",)
-"""What an agent issues only at its own beamline: turning a proposal into an execution.
+AGENT_FENCED: tuple[str, ...] = ("AdoptProposal", "RequestExecutionCancellation")
+"""What an agent issues only at its own beamline: starting work, and asking for it to stop.
 
-Adopting is the one act here that runs anything, so it is the one fenced.
-An agent adopts at the beamline it stands at and is refused at every other.
+Adopting is the one act here that runs anything, so it is fenced. An agent
+adopts at the beamline it stands at and is refused at every other.
+
+Cancelling is fenced beside it because it acts on work rather than
+advising about it, and it is granted without a person in the loop because
+all it can do is stop spending: the agent cancelled a hung job by hand
+when it had no other way, and through the keeper the same act is
+recorded with who asked.
 Whether it should adopt a particular plan without asking a person is not a
 permission: a pursuit's grant bounds what an adoption may do, and the
 per-plan yes lives in the agent's own instructions.

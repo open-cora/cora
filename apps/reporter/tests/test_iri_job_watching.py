@@ -47,20 +47,27 @@ def test_a_completed_job_whose_program_exited_non_zero_is_failed_rather_than_cla
     assert said == Ending("Failed", "completed, exit 3")
 
 
+def test_a_job_that_failed_is_failed_with_what_the_facility_said() -> None:
+    said = _jobs({"state": "failed", "exit_code": 271, "message": "walltime"}).ending(REFERENCE)
+
+    assert said == Ending("Failed", "failed, exit 271: walltime")
+
+
 @pytest.mark.parametrize(
     ("status", "detail"),
     [
-        (
-            {"state": "failed", "exit_code": 271, "message": "walltime"},
-            "failed, exit 271: walltime",
-        ),
         ({"state": "canceled"}, "canceled"),
+        (
+            {"state": "canceled", "exit_code": 271, "message": "by request"},
+            "canceled, exit 271: by request",
+        ),
+        ({"state": "canceled", "exit_code": -29}, "canceled, exit -29"),
     ],
 )
-def test_a_job_that_failed_or_was_canceled_is_failed_with_what_the_facility_said(
+def test_a_job_that_was_canceled_is_aborted_with_what_the_facility_said(
     status: dict[str, Any], detail: str
 ) -> None:
-    assert _jobs(status).ending(REFERENCE) == Ending("Failed", detail)
+    assert _jobs(status).ending(REFERENCE) == Ending("Aborted", detail)
 
 
 @pytest.mark.parametrize("code", [75, -29])

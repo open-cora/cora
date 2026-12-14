@@ -193,7 +193,7 @@ def test_every_module_outside_the_core_is_accounted_for() -> None:
 def test_a_module_outside_the_core_is_held_to_the_core_rule(path: Path) -> None:
     """Neither an adapter nor anybody else's library.
 
-    `intake` is the one this exists for. It drives three seams and knows
+    `intake` is the one this exists for. It drives four seams and knows
     none of them, and an import of the HTTP one would still pass every
     other test in this tree.
     """

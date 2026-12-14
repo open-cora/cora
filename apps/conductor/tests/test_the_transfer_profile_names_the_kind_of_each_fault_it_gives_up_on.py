@@ -43,10 +43,18 @@ class _Client:
     task: dict[str, object] = field(default_factory=dict[str, object])
     failing: Exception | None = None
 
+    cancelled: list[str] = field(default_factory=list[str])
+
     def get_task(self, reference: str) -> dict[str, object]:
         if self.failing is not None:
             raise self.failing
         return self.task
+
+    def cancel_task(self, reference: str) -> dict[str, object]:
+        if self.failing is not None:
+            raise self.failing
+        self.cancelled.append(reference)
+        return {"code": "Canceled"}
 
 
 def _said(profile: Any, task: dict[str, object]) -> Said:
@@ -128,3 +136,18 @@ def test_a_question_the_service_could_not_answer_raises_no_answer_without_the_sd
     assert "task-1" in message
     assert "GlobusError" in message
     assert "https://" not in message
+
+
+def test_a_move_is_cancelled_by_asking_the_service_to_cancel_its_task(profile: Any) -> None:
+    client = _Client()
+
+    profile.GlobusTransfers(client=client).cancel("task-1")
+
+    assert client.cancelled == ["task-1"]
+
+
+def test_a_cancel_the_service_could_not_be_asked_raises_no_answer(profile: Any) -> None:
+    transfers = profile.GlobusTransfers(client=_Client(failing=_profiles.GlobusError("down")))
+
+    with pytest.raises(NoAnswerError):
+        transfers.cancel("task-1")

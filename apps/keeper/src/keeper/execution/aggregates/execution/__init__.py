@@ -1,6 +1,7 @@
 """The Execution aggregate: state, events, evolver, and its three read paths."""
 
 from keeper.execution.aggregates.execution.events import (
+    ExecutionCancellationRequested,
     ExecutionClaimed,
     ExecutionDispatched,
     ExecutionEnded,
@@ -48,6 +49,7 @@ from keeper.execution.aggregates.execution.state import (
     ExecutionStatus,
     ExecutionStep,
     ExecutionStepAlreadyReportedError,
+    ExecutionStepCannotBeCancelledError,
     ExecutionStepCannotBeReportedError,
     ExecutionStepNotFoundError,
     ExecutionStepOutOfRangeError,
@@ -87,6 +89,7 @@ __all__ = [
     "ExecutionAlreadyEndedError",
     "ExecutionAlreadyExistsError",
     "ExecutionBeamline",
+    "ExecutionCancellationRequested",
     "ExecutionCannotBeClaimedError",
     "ExecutionCannotBeParkedError",
     "ExecutionClaimed",
@@ -101,6 +104,7 @@ __all__ = [
     "ExecutionStep",
     "ExecutionStepAlreadyReportedError",
     "ExecutionStepBroken",
+    "ExecutionStepCannotBeCancelledError",
     "ExecutionStepCannotBeReportedError",
     "ExecutionStepDone",
     "ExecutionStepEngineAborted",

@@ -31,6 +31,9 @@ those two, not measured against a running service:
 
 - a job is submitted with a POST to `compute/job/<resource>`, its body a
   PSI/J job specification, and answered with the job, whose `id` names it;
+- a job is cancelled with a DELETE to `compute/cancel/<resource>/<job>`,
+  answered with no content, which the facility's reference
+  implementation serves and its document marks required;
 - a job is asked after with a GET to `compute/status/<resource>/<job>`,
   `historical=true` so a finished job is still found, and answered with
   the job, whose `status` holds a `state`, a `message` and an `exit_code`;
@@ -421,13 +424,14 @@ def _taken_apart(reference: str) -> tuple[str, str]:
 
 @dataclass(frozen=True, slots=True)
 class IriJobs:
-    """Submitting a batch job and asking after it, over the facility's IRI API.
+    """Submitting a batch job, asking after it and cancelling it, over the facility's IRI API.
 
-    The two methods `Computing` declares, and the rendering that turns a
-    step's paths and a setup's settings into one job. `client` is anything
-    with the `get` and `post` of an HTTP client and `token` hands out a
-    bearer token for each request, so the token store refreshes it and
-    nothing here holds one for longer than a request.
+    The two methods `Computing` declares, the one `Cancelling` does, and
+    the rendering that turns a step's paths and a setup's settings into one
+    job. `client` is anything with the `get`, `post` and `delete` of an
+    HTTP client and `token` hands out a bearer token for each request, so
+    the token store refreshes it and nothing here holds one for longer than
+    a request.
     """
 
     client: Any
@@ -518,6 +522,33 @@ class IriJobs:
                 f"the facility refused the job: HTTP {status} {_problem(response)}{sent}"
             )
         return reference_of(self.resource, _job_id(response))
+
+    def cancel(self, reference: str) -> None:
+        """Ask the facility to cancel the job, which it answers before the job has stopped.
+
+        Asked once and not repeated here: the intake asks again next turn
+        if this raises, and a request that did land is harmless to repeat.
+        """
+        resource, job = _taken_apart(reference)
+        headers = self._authorized()
+        try:
+            response = self.client.delete(
+                f"{self.api}/compute/cancel/{resource}/{job}", headers=headers
+            )
+        except httpx.HTTPError as lost:
+            raise NoAnswerError(
+                f"the facility could not be asked to cancel {reference}: {type(lost).__name__}"
+            ) from lost
+        status = int(response.status_code)
+        if status in REFUSED_ACCESS:
+            raise AccessRefusedError(
+                f"the facility refused this account the cancelling of {reference}: "
+                f"HTTP {status} {_problem(response)}"
+            )
+        if status >= 400:
+            raise ComputeError(
+                f"the facility refused to cancel {reference}: HTTP {status} {_problem(response)}"
+            )
 
     def state(self, reference: str) -> Said:
         """What the facility says about the job, with a non-zero exit read as a failure."""

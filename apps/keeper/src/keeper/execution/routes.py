@@ -123,6 +123,9 @@ Four shapes, grouped by the answer they produce:
              a step already has an outcome, and it ends exactly once
          ExecutionStepCannotBeReportedError
              a step report arrived for an execution that is parked
+         ExecutionStepCannotBeCancelledError
+             a cancel named a step whose work is not waited on, already
+             ended, or already asked to stop
          StepRunCannotBeReportedError
              the engine report does not follow the one before it
 
@@ -145,6 +148,7 @@ from keeper.execution.aggregates.execution import (
     ExecutionCannotBeParkedError,
     ExecutionNotFoundError,
     ExecutionStepAlreadyReportedError,
+    ExecutionStepCannotBeCancelledError,
     ExecutionStepCannotBeReportedError,
     ExecutionStepNotFoundError,
     ExecutionStepOutOfRangeError,
@@ -210,6 +214,7 @@ from keeper.execution.features import (
     park_execution,
     report_step,
     report_step_run,
+    request_execution_cancellation,
     retire_operation,
     retire_procedure,
     revise_setup,
@@ -249,6 +254,7 @@ def register_execution_routes(app: FastAPI) -> None:
     app.include_router(report_step.router)
     app.include_router(report_step_run.router)
     app.include_router(park_execution.router)
+    app.include_router(request_execution_cancellation.router)
     app.include_router(end_execution.router)
     app.include_router(get_execution.router)
     app.include_router(list_executions.router)
@@ -309,6 +315,7 @@ def register_execution_routes(app: FastAPI) -> None:
         ExecutionCannotBeParkedError,
         ExecutionStepAlreadyReportedError,
         ExecutionStepCannotBeReportedError,
+        ExecutionStepCannotBeCancelledError,
         StepRunCannotBeReportedError,
         SetupAlreadyExistsError,
         OperationCannotTakeSetupError,

@@ -90,6 +90,7 @@ from keeper.execution.features import (
     park_execution,
     report_step,
     report_step_run,
+    request_execution_cancellation,
     retire_operation,
     retire_procedure,
     revise_setup,
@@ -126,6 +127,7 @@ class ExecutionHandlers:
     report_step: report_step.Handler
     report_step_run: report_step_run.Handler
     park_execution: park_execution.Handler
+    request_execution_cancellation: request_execution_cancellation.Handler
     end_execution: end_execution.Handler
     get_execution: get_execution.Handler
     list_executions: list_executions.Handler
@@ -310,6 +312,11 @@ def wire_execution(deps: Kernel) -> ExecutionHandlers:
         park_execution=with_tracing(
             park_execution.bind(deps),
             command_name="ParkExecution",
+            bc=_BC,
+        ),
+        request_execution_cancellation=with_tracing(
+            request_execution_cancellation.bind(deps),
+            command_name="RequestExecutionCancellation",
             bc=_BC,
         ),
         end_execution=with_tracing(

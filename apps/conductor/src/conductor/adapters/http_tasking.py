@@ -14,8 +14,13 @@ argument is in `seams`, and the short of it is that reading an address
 needs no claim and no walk, so it belongs to whatever watches the
 engine.
 
-## Five verbs over five routes
+## Six verbs over five routes
 
+    cancellations
+             GET  /executions?beamline=&status=Parked
+             GET  /executions/{execution_id}
+             GET  /procedures/{procedure_id}
+             GET  /operations/{operation_id}
     take     GET  /executions?beamline=&status=Ready
              GET  /executions?beamline=&status=Dispatched&wait=
              GET  /procedures/{procedure_id}
@@ -40,6 +45,10 @@ later when the beamline is idle.
 an execution was dispatched and which routine it cites, and a walk needs
 the routine. The steps are deliberately not on those rows: a page of them
 carrying every step of every execution would be almost entirely steps.
+`cancellations` is several for the same reason: the listing says which
+executions at this beamline are parked, and only an execution's own steps
+say whether somebody asked for the work one waits on to be stopped. A
+beamline has few parked at once, so a turn costs a few quick reads.
 
 ## Why an operation is looked up by id, and why the answer is kept
 
@@ -112,7 +121,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, assert_never, runtime_ch
 from conductor.claims import Claim, InvalidScopeError
 from conductor.outcomes import Broke, Declined, Done, HandedOff, Refused, Skipped
 from conductor.procedure import InvalidProcedureError, Procedure, Step
-from conductor.seams import APPLIED_SETUP, Assignment
+from conductor.seams import APPLIED_SETUP, Assignment, Cancellation
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -135,20 +144,33 @@ finished.
 PARKED: Final = "Parked"
 """The status a walk leaves an execution in when it stops at handed-off work.
 
-Never asked for here: a parked execution is waiting on work still
-running, and taking it would walk past that work. The boot guard asks
-for it, because a parked execution is taken back the moment its work is
+Never taken here: a parked execution is waiting on work still running,
+and taking it would walk past that work. It is listed for one thing, the
+requests to stop that work, and read without claiming. The boot guard
+asks for it too, because a parked execution is taken back the moment its work is
 reported stopped, and a conductor brought back after a boot would then
 continue it with nobody having decided that it should.
 """
 
 HANDED_OFF: Final = "HandedOff"
 COMPLETED: Final = "Completed"
+ABORTED: Final = "Aborted"
+FAILED: Final = "Failed"
 """The step outcome a walk parks at, and the engine state that lets the next walk go on.
 
 Anything else in the engine state of a handed-off step the record offers
 again means the work stopped without completing, so the walk that takes
 it back reports the rest skipped and ends.
+"""
+
+ENDED: Final = frozenset({COMPLETED, ABORTED, FAILED})
+"""The engine states after which there is nothing left of a run to stop."""
+
+PARKED_PAGE: Final = 100
+"""How many parked executions one read for requests to stop looks at.
+
+The keeper's ceiling on a page. A beamline with more parked at once than
+this has a different problem, and the newest are the ones read.
 """
 
 TIMEOUT_MARGIN_SECONDS: Final = 10.0
@@ -369,6 +391,52 @@ class HttpTasking:
         # use to whoever watches the engine. See `_assignment`.
         execution = self._get(f"/executions/{execution_id}")
         return self._assignment(execution_id, procedure, execution)
+
+    def cancellations(self, beamline: str) -> Sequence[Cancellation]:
+        """Every request at this beamline to stop handed-off work an engine has not ended.
+
+        A step carries the request, the reference its work was handed off
+        under, and how far the engine has reported that work, so all of
+        it is read off the execution. The routine is not on the step, so
+        the procedure is read for an execution that holds a request, and
+        not for one that holds none.
+        """
+        page = self._get(
+            "/executions",
+            params={"beamline": beamline, "status": PARKED, "limit": str(PARKED_PAGE)},
+        )
+        found: list[Cancellation] = []
+        for row in page["items"]:
+            execution_id = str(row["execution_id"])
+            execution = self._get(f"/executions/{execution_id}")
+            asked = [
+                step
+                for step in execution["steps"]
+                if step.get("cancel_requested")
+                and step.get("engine_reference")
+                and step.get("engine_state") not in ENDED
+            ]
+            if not asked:
+                continue
+            procedure = self._get(f"/procedures/{row['procedure_id']}")
+            operations = {
+                str(step["step_id"]): str(step["operation_id"])
+                for step in procedure["steps"]
+                if step["kind"] == "run"
+            }
+            for step in asked:
+                operation = operations.get(str(step["procedure_step_id"]))
+                if operation is None:
+                    continue
+                found.append(
+                    Cancellation(
+                        execution_id=execution_id,
+                        step_id=str(step["step_id"]),
+                        routine=self._routine_name(operation),
+                        reference=str(step["engine_reference"]),
+                    )
+                )
+        return found
 
     def claim(self, execution_id: str) -> Reporting | None:
         """Take that execution, and hand back the way to report on it.

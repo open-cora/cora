@@ -137,6 +137,7 @@ from conductor.seams import (
     Ran,
     RoutineNotRunHereError,
     Said,
+    StopNotOfferedError,
     WorkHandedOffError,
 )
 
@@ -270,6 +271,21 @@ class Computing(Protocol):
         ...
 
 
+@runtime_checkable
+class Cancelling(Protocol):
+    """Asking the far side to stop processing it was given.
+
+    Apart from `Computing`, because not every far side can: a batch
+    scheduler cancels a job, and a function service that has started a
+    task cannot be asked to stop it. A deployment whose side cannot is
+    told so by `stop` rather than made to write a method that refuses.
+    """
+
+    def cancel(self, reference: str) -> None:
+        """Ask the far side to stop the work the reference names."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class GlobusProcess:
     """Processes one input into one output inside a named place, by a named configuration.
@@ -332,6 +348,14 @@ class GlobusProcess:
         if said.state == FAILED:
             raise _refused(routine, reference, said)
         return Ran(cites=cites, engine_reference=reference, said=said.state)
+
+    def stop(self, routine: str, reference: str) -> None:
+        """Ask the compute side to stop processing this engine handed off."""
+        if routine not in self.routines:
+            raise UnknownRoutineError(routine, self.routines)
+        if not isinstance(self.computes, Cancelling):
+            raise StopNotOfferedError(routine, "this deployment's compute side cannot cancel")
+        self.computes.cancel(reference)
 
     def _settings_for(self, parameters: Mapping[str, object]) -> dict[str, object]:
         """The settings this run applies: its setup's, or a held configuration's.
@@ -527,6 +551,7 @@ __all__ = [
     "OUTPUT",
     "OVERRIDE",
     "SUCCEEDED",
+    "Cancelling",
     "ComputeError",
     "ComputeRefusedError",
     "Computing",

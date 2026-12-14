@@ -157,6 +157,7 @@ CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
             "MakeProposal",
             "ProposePlan",
             "AdoptProposal",
+            "RequestExecutionCancellation",
             "RecordDatasetFinding",
         )
     ]

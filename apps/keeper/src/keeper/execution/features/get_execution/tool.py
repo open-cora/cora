@@ -42,6 +42,9 @@ class ExecutionStepOutput(BaseModel):
     `setup` is the setup and revision dispatch pinned the step to, or null
     where it took no setup; read the values with `get_setup` and that
     revision.
+
+    `cancel_requested` says somebody asked for the work the step handed
+    off to be stopped. The engine state says whether the stopping took.
     """
 
     step_id: UUID
@@ -52,6 +55,7 @@ class ExecutionStepOutput(BaseModel):
     engine_state: EngineState | None
     cause: str | None
     setup: PinnedSetupOutput | None
+    cancel_requested: bool
 
 
 class GetExecutionOutput(BaseModel):
@@ -104,6 +108,7 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
                     engine_reference=step.engine_reference,
                     engine_state=step.engine_state,
                     cause=step.cause,
+                    cancel_requested=step.cancel_requested,
                     setup=(
                         PinnedSetupOutput(
                             setup_id=step.setup.setup_id, revision=step.setup.revision
