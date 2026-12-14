@@ -26,6 +26,11 @@ The lists here hold both. A beamline is named for its sector and station,
 so it begins with the sector number; `thinker`, `viewer` and `admin` do
 not. That split is the one thing this check assumes about the names, and
 it is asserted below rather than left implied.
+
+An agent is the third kind: a role at one beamline, named `agent-` and the
+beamline, so it begins with neither a digit nor a bare role. Its beamline
+has to be one the register holds, or the subject names a station that is
+not there.
 """
 
 from __future__ import annotations
@@ -93,7 +98,11 @@ def test_the_policy_matrix_names_every_beamline_the_tree_has() -> None:
 
 
 def test_the_policy_matrix_fences_subjects_that_are_beamlines_or_known_roles() -> None:
-    assert set(_matrix().SUBJECTS) == set(_registered()) | _ROLES
+    matrix = _matrix()
+    agents = {f"agent-{beamline}" for beamline in matrix.AGENT_BEAMLINES}
+
+    assert set(matrix.AGENT_BEAMLINES) <= set(_registered())
+    assert set(matrix.SUBJECTS) == set(_registered()) | _ROLES | agents
 
 
 def test_the_installer_mints_a_token_for_every_beamline_the_tree_has() -> None:

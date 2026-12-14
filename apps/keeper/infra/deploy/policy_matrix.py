@@ -14,8 +14,8 @@ by somebody planning the next change.
 
 ## The shape of it
 
-One principal per caller, the same five `issue_tokens.py` mints for, plus an
-administrator that runs nothing. Three bands:
+One principal per caller, the same subjects `issue_tokens.py` mints for,
+plus an administrator that runs nothing. Three bands:
 
     reads        every principal, no beamline
     open writes  per role, no beamline
@@ -118,7 +118,26 @@ of the data rather than a choice this file makes, and the honest response
 is one subject that is meant to.
 """
 
-SUBJECTS: tuple[str, ...] = (*BEAMLINES, "thinker", TURNER, VIEWER, ADMIN)
+AGENT_BEAMLINES: tuple[str, ...] = ("19-bm",)
+"""The beamlines where an agent works beside the operator, under a principal of its own.
+
+An agent at a beamline is a program a person talks to, which reads what
+the beamline has done and decides what to do next. Under the beamline's
+principal its acts and the conductor's were one name in the record, and no
+permission could be set for it alone, so it gets its own. Only where one
+is deployed: a token minted for an agent nobody runs is a credential with
+nobody watching it.
+"""
+
+
+def agent(beamline: str) -> str:
+    """The subject an agent at this beamline authenticates as, `<role>-<beamline>`."""
+    return f"agent-{beamline}"
+
+
+AGENTS: tuple[str, ...] = tuple(agent(beamline) for beamline in AGENT_BEAMLINES)
+
+SUBJECTS: tuple[str, ...] = (*BEAMLINES, "thinker", TURNER, VIEWER, *AGENTS, ADMIN)
 
 READS: tuple[str, ...] = (
     "GetDataset",
@@ -271,6 +290,37 @@ deliberate act; the other three are a person's business rather than a
 loop's.
 """
 
+AGENT_WRITES: tuple[str, ...] = (
+    "MakeProposal",
+    "ProposePlan",
+    "RecordDatasetFinding",
+)
+"""What an agent writes that carries no beamline: what it advises, and what it judged.
+
+A decision becomes a proposal carrying its reasoning, and a judgement about
+data, a scan taken without beam or a distance that needs an offset, becomes
+a finding on the dataset. Neither runs anything.
+
+It holds nothing a conductor or a reporter issues. Starting, claiming,
+reporting and filing work stay with the beamline's own principal, because
+the conductor is the part that starts work and the reporter the part that
+says what the work produced; an agent that could write either could
+describe work that never ran. It defines no setup and no procedure,
+because a setup is the permission boundary for what may run and a person
+authors it. It starts, charges, resumes and withdraws no pursuit, for the
+turner's reason.
+"""
+
+AGENT_FENCED: tuple[str, ...] = ("AdoptProposal",)
+"""What an agent issues only at its own beamline: turning a proposal into an execution.
+
+Adopting is the one act here that runs anything, so it is the one fenced.
+An agent adopts at the beamline it stands at and is refused at every other.
+Whether it should adopt a particular plan without asking a person is not a
+permission: a pursuit's grant bounds what an adoption may do, and the
+per-plan yes lives in the agent's own instructions.
+"""
+
 ADMIN_WRITES: tuple[str, ...] = (
     "DefinePolicy",
     "GrantPolicyPermission",
@@ -306,6 +356,12 @@ def grants() -> Iterator[tuple[str, str, str | None]]:
     for command in TURNER_WRITES:
         yield TURNER, command, None
 
+    for beamline in AGENT_BEAMLINES:
+        for command in AGENT_WRITES:
+            yield agent(beamline), command, None
+        for command in AGENT_FENCED:
+            yield agent(beamline), command, beamline
+
     for command in (*ADMIN_ONLY_READS, *ADMIN_ONLY_LOG_READS, *ADMIN_WRITES):
         yield ADMIN, command, None
 
@@ -315,6 +371,10 @@ __all__ = [
     "ADMIN_ONLY_LOG_READS",
     "ADMIN_ONLY_READS",
     "ADMIN_WRITES",
+    "AGENTS",
+    "AGENT_BEAMLINES",
+    "AGENT_FENCED",
+    "AGENT_WRITES",
     "BEAMLINES",
     "BEAMLINE_WRITES",
     "FENCED",
@@ -325,5 +385,6 @@ __all__ = [
     "TURNER",
     "TURNER_WRITES",
     "VIEWER",
+    "agent",
     "grants",
 ]
