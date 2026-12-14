@@ -37,6 +37,7 @@ PROCESS = "op-process"
 DONE = Outcome("Done", "Completed", None)
 UNAVAILABLE = Outcome("Broken", None, "PlaceUnavailableError")
 UNUSABLE = Outcome("Broken", None, "InputUnusableError")
+LOST_BEAM = Outcome("Broken", None, "BeamLostError")
 REFUSED = Outcome("Broken", None, "AccessRefusedError")
 
 
@@ -179,6 +180,16 @@ def test_any_word_answered_to_a_failure_carries_the_kind_as_grounds() -> None:
 
     assert isinstance(said, Abstain)
     assert said.grounds == "input-unusable"
+
+
+def test_a_scan_that_lost_beam_is_asked_about_and_answered_as_beam_lost() -> None:
+    thinking, gateway = _argo(_said("abstain"))
+
+    said = thinking.conclude(_pursued(_plan(collected=LOST_BEAM)))
+
+    assert len(gateway.sent) == 1
+    assert _prompt(gateway)["steps"][0]["failed_as"] == "beam-lost"
+    assert said.grounds == "beam-lost"
 
 
 def test_refused_access_is_referred_without_asking_a_model() -> None:

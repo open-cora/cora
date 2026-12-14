@@ -146,3 +146,44 @@ def test_a_channel_given_a_callback_hears_its_record_and_is_accepted_for_clearin
     assert heard.wait(timeout=5.0), "the channel connected and its callback heard nothing in 5s"
 
     assert channel.clear_auto_monitor() is None
+
+
+def test_a_callback_added_to_a_channel_hears_later_writes_until_it_is_removed() -> None:
+    """The pair the TomoScan engine watches the beam with while a scan runs.
+
+    A write after adding is what makes delivery certain, for the reason the
+    monitor test above gives. The write after removing has to arrive and not
+    be heard, so the second channel's own callback says when it has.
+    """
+    described = f"{_ioc.OTHER_MOTOR}.DESC"
+    first, second = (f"added {uuid.uuid4().hex[:8]}" for _ in range(2))
+    heard: list[object] = []
+
+    def note(**arrived: object) -> None:
+        heard.append(arrived.get("char_value"))
+
+    channel = epics.PV(described, connection_timeout=30.0)
+    assert channel.wait_for_connection(timeout=30.0) is True
+    index = channel.add_callback(note)
+    assert isinstance(index, int)
+
+    assert epics.caput(described, first, wait=True, timeout=30.0) == 1
+    deadline = time.monotonic() + 30.0
+    while time.monotonic() < deadline and first not in heard:
+        time.sleep(0.05)
+    assert first in heard, "a callback was added and did not hear a later write"
+
+    assert channel.remove_callback(index) is None
+    arrived = threading.Event()
+    witness = epics.PV(described, connection_timeout=30.0)
+    assert witness.wait_for_connection(timeout=30.0) is True
+
+    def witnessed(**update: object) -> None:
+        if update.get("char_value") == second:
+            arrived.set()
+
+    witness.add_callback(witnessed)
+    assert epics.caput(described, second, wait=True, timeout=30.0) == 1
+    assert arrived.wait(timeout=30.0), "the witness never heard the write after removal"
+    time.sleep(0.2)
+    assert second not in heard, "a removed callback still heard a write"

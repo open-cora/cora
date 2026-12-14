@@ -253,13 +253,16 @@ that broke it, so a kind carried in a field of the error would be lost on the
 way. Each kind is therefore a
 class in `conductor.seams`, and `FAILURE_KINDS` maps the word a profile answers
 with to the class an adapter raises: `PlaceUnavailableError`,
-`InputUnusableError` and `AccessRefusedError`. A move and a process raise the
-same class for the same kind, so whatever decides the next step reads three
-names rather than one set per service.
+`InputUnusableError`, `AccessRefusedError` and `BeamLostError`. A move and a
+process raise the same class for the same kind, so whatever decides the next
+step reads four names rather than one set per service. Beam lost is the one
+kind no service reports: the engine adapter watches the ring current while a
+scan runs, because the scan server calls a scan complete whether or not it
+had beam.
 
 The words were chosen by what can be done next rather than by what any service
 calls its faults, and that is the cost: each profile maps its own service's
-answers onto three words, a mapping that is service knowledge and lives with
+answers onto four words, a mapping that is service knowledge and lives with
 the profile. A fault no profile has mapped carries no kind and reads as the
 work itself having failed, which is the honest reading of an answer nobody has
 classified.

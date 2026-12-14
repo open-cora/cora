@@ -121,6 +121,29 @@ to fail when it opens its file. A setup
 holding the file path is refused beside a placement, because the two would
 say different things about where the file goes.
 
+## Whether there was beam, which the server does not say
+
+A scan taken while the beam was lost ends like any other. TomoScan writes
+"Scan complete", names its file, and the file holds frames of nothing, so
+nothing the server says tells it apart. At one station an operator's own
+script caught it by the frames' counts, and one loss went past that check
+with counts some forty times lower than its neighbours'. What did say it
+was the ring's current, which a deployment names as `beam_record` beside
+the least it counts as beam, `beam_floor`.
+
+A scan is not started below the floor, and nothing is written: the same
+step can run as it is once the beam returns. While the scan runs, the
+record is watched by subscription rather than read, because the write
+that starts a scan is held open by the server until the scan ends, so
+there is no moment in between at which this module could look. The
+lowest value heard is kept, and a scan during which it fell below the
+floor raises `BeamLostError` once it ends, whether or not the beam came
+back before the end. A refill that restores the current partway through
+leaves the frames taken before it just as empty.
+
+The watch ends with the wait. A scan still running at the bound is
+handed over, and a loss after that is not seen here.
+
 ## The one failure the server's status tells apart
 
 TomoScan ends every scan through one method, and that method writes "Scan
@@ -144,6 +167,7 @@ import epics
 from conductor.claims import NAMESPACE_SEPARATOR
 from conductor.seams import (
     APPLIED_SETUP,
+    BeamLostError,
     Citation,
     Ran,
     ReferenceNotCarriedError,
@@ -509,6 +533,18 @@ class TomoscanEngine:
     walk that would have worked.
     """
 
+    beam_record: str | None = None
+    """The record saying how much beam there is, or None to start scans without asking.
+
+    A full record name rather than a suffix of the prefix, because the beam
+    is the facility's and is served by none of a beamline's servers.
+    """
+    beam_floor: float = 0.0
+    """The least the beam record may read for a scan to count as taken with beam.
+
+    In whatever unit the record publishes. Only compared, never converted.
+    """
+
     _pvs: dict[str, epics.PV] = field(default_factory=dict[str, epics.PV], init=False)
     _started: bool = field(default=False, init=False)
     """Whether the start has been written for the run in progress.
@@ -556,28 +592,32 @@ class TomoscanEngine:
         self._refuse_if_not_running()
         self._refuse_if_it_cannot_write()
         self._refuse_what_it_would_not_take(records)
-        if folder is not None:
-            self._place(folder)
+        heard = self._watch_beam()
+        try:
+            if folder is not None:
+                self._place(folder)
 
-        # The citation before the settings, and both before the start, so
-        # that a scan is never running with ids from the run before it.
-        self._write_citation(cites)
-        for name, value in records.items():
-            self._required(name).put(value, wait=True)
+            # The citation before the settings, and both before the start, so
+            # that a scan is never running with ids from the run before it.
+            self._write_citation(cites)
+            for name, value in records.items():
+                self._required(name).put(value, wait=True)
 
-        # What the engine had produced before being asked, so that whether
-        # it ran can be decided from evidence afterwards rather than from
-        # catching it in the act. See the module docstring.
-        before = (self._text(SCAN_STATUS), self._text(FULL_FILE_NAME))
+            # What the engine had produced before being asked, so that whether
+            # it ran can be decided from evidence afterwards rather than from
+            # catching it in the act. See the module docstring.
+            before = (self._text(SCAN_STATUS), self._text(FULL_FILE_NAME))
 
-        # The scan's budget, not pyepics' thirty second default. A busy
-        # record holds this write open until the scan ends, so the default
-        # would abandon the wait on any scan longer than half a minute.
-        start = self._required(START_SCAN)
-        self._started = True
-        start.put(1, wait=True, timeout=self.scan_timeout)
-        self._await_started(before, limit=self.start_timeout, routine=routine)
-        self._await_state(leaving=False, limit=self.scan_timeout, routine=routine, cites=cites)
+            # The scan's budget, not pyepics' thirty second default. A busy
+            # record holds this write open until the scan ends, so the default
+            # would abandon the wait on any scan longer than half a minute.
+            start = self._required(START_SCAN)
+            self._started = True
+            start.put(1, wait=True, timeout=self.scan_timeout)
+            self._await_started(before, limit=self.start_timeout, routine=routine)
+            self._await_state(leaving=False, limit=self.scan_timeout, routine=routine, cites=cites)
+        finally:
+            lowest = self._unwatch_beam(heard)
 
         recorded = self._read_citation()
         # Blanked once the scan is over, because a scan somebody runs by
@@ -588,12 +628,54 @@ class TomoscanEngine:
             raise ReferenceNotCarriedError(routine=routine, asked=cites, got=recorded)
         if self._text(SCAN_STATUS) == CLEANUP_FAILED:
             raise ScanCleanupFailedError(routine)
+        if lowest is not None and lowest < self.beam_floor:
+            raise BeamLostError(
+                f"{self.beam_record} fell to {lowest} while {routine!r} ran, below the "
+                f"floor of {self.beam_floor}, so {self._text(FULL_FILE_NAME) or 'its file'} "
+                "was taken without beam"
+            )
 
         return Ran(
             cites=recorded,
             engine_reference=self._text(FULL_FILE_NAME) or None,
             said=self._text(SCAN_STATUS),
         )
+
+    def _watch_beam(self) -> tuple[list[float], int] | None:
+        """Refuse to start without beam, then keep every value the beam record reports.
+
+        None when this engine was given no beam record. The first value is
+        the one read here, so a scan too short for the record to change
+        is still judged by what the beam was when it began.
+        """
+        if self.beam_record is None:
+            return None
+        channel = self._channel(self.beam_record)
+        now = channel.get(use_monitor=False)
+        if now is None:
+            raise UnreachableEngineError(self.beam_record)
+        if float(now) < self.beam_floor:
+            raise BeamLostError(
+                f"{self.beam_record} reads {float(now)}, below the floor of "
+                f"{self.beam_floor}, so nothing was written and no scan was started"
+            )
+        heard = [float(now)]
+
+        def keep(value: object = None, **_: object) -> None:
+            if isinstance(value, int | float):
+                heard.append(float(value))
+
+        return heard, channel.add_callback(keep)
+
+    def _unwatch_beam(self, watching: tuple[list[float], int] | None) -> float | None:
+        """Stop listening to the beam record, and say the lowest it reported."""
+        if watching is None or self.beam_record is None:
+            return None
+        heard, index = watching
+        channel = self._pvs.get(self.beam_record)
+        if channel is not None:
+            channel.remove_callback(index)
+        return min(heard)
 
     def _refuse_if_not_running(self) -> None:
         """Refuse a server that stays stopped. See `running_timeout`."""

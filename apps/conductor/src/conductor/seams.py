@@ -164,20 +164,23 @@ whether work has finished without knowing who is doing it.
 PLACE_UNAVAILABLE: Final = "place-unavailable"
 INPUT_UNUSABLE: Final = "input-unusable"
 ACCESS_REFUSED: Final = "access-refused"
+BEAM_LOST: Final = "beam-lost"
 """What kind of failure work that stopped as failed was, when a far side can tell.
 
-Three words, chosen by what can be done next rather than by what any
+Four words, chosen by what can be done next rather than by what any
 service calls its faults. A place that could not take the work points at
 another place. Input that is not there, or not in a usable form, points
 back at the step that should have produced it. Access refused points at a
-person, because no plan grants a permission. A failure that is none of
+person, because no plan grants a permission. Beam lost points at the same
+step again, once there is beam, because nothing was wrong with what it
+asked for and the data it took is not worth keeping. A failure that is none of
 these, or one a service does not explain, carries no kind and reads as
 the work itself having failed.
 
 An adapter raises the matching error in `FAILURE_KINDS` rather than a
 refusal of its own, so the class name a walk reports is one vocabulary
 whichever service answered, and whatever decides what to do next reads
-three names rather than one set per service.
+four names rather than one set per service.
 """
 
 
@@ -378,11 +381,24 @@ class AccessRefusedError(RuntimeError):
     """
 
 
+class BeamLostError(RuntimeError):
+    """The beam a step needed was not there for all of it.
+
+    The error for `BEAM_LOST`. Raised before anything is written when there
+    is no beam to begin with, and after the work ends when the beam fell
+    while it ran, however briefly and whether or not it came back: a scan
+    whose frames were taken without beam is a scan to take again rather
+    than to process. What it asked for was right, so the same step run
+    again, with beam, is what helps.
+    """
+
+
 FAILURE_KINDS: Final[Mapping[str, type[RuntimeError]]] = MappingProxyType(
     {
         PLACE_UNAVAILABLE: PlaceUnavailableError,
         INPUT_UNUSABLE: InputUnusableError,
         ACCESS_REFUSED: AccessRefusedError,
+        BEAM_LOST: BeamLostError,
     }
 )
 """The error an adapter raises for each kind of failure a far side can name."""
@@ -562,11 +578,13 @@ class Tasking(Protocol):
 __all__ = [
     "ACCESS_REFUSED",
     "APPLIED_SETUP",
+    "BEAM_LOST",
     "FAILURE_KINDS",
     "INPUT_UNUSABLE",
     "PLACE_UNAVAILABLE",
     "AccessRefusedError",
     "Assignment",
+    "BeamLostError",
     "Citation",
     "InputUnusableError",
     "NoAnswerError",

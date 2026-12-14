@@ -134,6 +134,20 @@ class EngineProfile:
 
 
 @dataclass(frozen=True)
+class Beam:
+    """The record saying how much beam there is, and the least that counts as beam.
+
+    Written as a `beam` table under a TomoScan run table, with `record` the
+    record's full name and `floor` a number in the record's own unit. A
+    scan is not started below the floor, and one during which the record
+    fell below it fails as beam lost.
+    """
+
+    record: str
+    floor: float
+
+
+@dataclass(frozen=True)
 class TomoscanServer:
     """A TomoScan server at an address, which a deployment need not build.
 
@@ -162,6 +176,8 @@ class TomoscanServer:
     Here rather than in a profile's environment because, like the prefix,
     it is a deployment's fact about one server and every value is a string.
     """
+    beam: Beam | None = None
+    """Whether there was beam, and how to tell, or None to start scans without asking."""
     station: tuple[str, ...] = ()
     """The namespaces a step run on this server may claim, or empty for the engine's own reading.
 
@@ -474,6 +490,7 @@ def _one_engine(table: Any, source: str) -> EngineChoice:
             scan_timeout=_scan_timeout(known.get("scan_timeout"), source),
             places=_places(known.get("places"), source),
             station=_station(known.get("station"), prefix, source),
+            beam=_beam(known.get("beam"), source),
         )
     raise ConfigError(
         f"{source}: run must name either profile, for an engine the deployment "
@@ -556,6 +573,35 @@ def _station(value: Any, prefix: str, source: str) -> tuple[str, ...]:
             "prefix would leave it behind"
         )
     return station
+
+
+def _beam(value: Any, source: str) -> Beam | None:
+    """The beam a scan run table says to watch, if it names one.
+
+    The floor has to be above zero, because nothing a beam record reads is
+    below zero and a floor there would be a watch that never refuses
+    anything while looking as though it does.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise ConfigError(f"{source}: run.beam must be a table holding record and floor")
+    known: Mapping[str, Any] = cast("Mapping[str, Any]", value)
+    unknown = sorted(set(known) - {"record", "floor"})
+    if unknown:
+        raise ConfigError(f"{source}: run.beam holds {unknown}, and takes only record and floor")
+    record = known.get("record")
+    if not isinstance(record, str) or not record.strip():
+        raise ConfigError(f"{source}: run.beam.record must name a record, got {record!r}")
+    floor = known.get("floor")
+    if isinstance(floor, bool) or not isinstance(floor, int | float):
+        raise ConfigError(f"{source}: run.beam.floor must be a number, got {floor!r}")
+    if floor <= 0:
+        raise ConfigError(
+            f"{source}: run.beam.floor must be greater than zero, got {floor!r}, or the "
+            "watch would refuse nothing"
+        )
+    return Beam(record=record.strip(), floor=float(floor))
 
 
 def _scan_timeout(value: Any, source: str) -> float | None:
@@ -648,6 +694,7 @@ def _required_string(table: Mapping[str, Any], key: str, source: str, *, table_n
 
 __all__ = [
     "DEFAULT_PAUSE_SECONDS",
+    "Beam",
     "ConductorConfig",
     "ConfigError",
     "EngineChoice",

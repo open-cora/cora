@@ -125,6 +125,27 @@ for the station run on the simulator, and the same holds in the other
 direction. Writing a simulator's namespace into a station's list undoes it,
 because the comparison is then told that the two are one place.
 
+**Whether there was beam** is something a scan server does not say. A scan
+taken while the ring had lost its beam ends like any other, names its file, and
+holds frames of nothing. A run table can name the record that says how much
+beam there is and the least it counts as beam:
+
+```toml
+[[run]]
+prefix = "19bm:TomoScan:"
+routines = ["collect"]
+beam = { record = "<the ring current record>", floor = 10 }
+```
+
+The floor is in the record's own unit and has to be above zero. A scan is not
+started below it, and nothing is written. While a scan runs, the record is
+watched, and a scan during which it fell below the floor fails as beam lost
+once it ends, even if the beam came back before the end. The step's cause then
+names the kind, so whatever decides the next step takes the same scan again
+rather than processing an empty one. A scan still running when the conductor
+stops waiting is handed over, and a loss after that is not seen. Leaving the
+table out starts every scan without asking.
+
 **The beamline** is set here rather than worked out from the token. Asking what
 is waiting at a beamline is a question anybody may ask, and a token is who you
 are. Tying them together would mean an operator could not ask what 7-BM is

@@ -68,7 +68,15 @@ Taken from `conftest`, which is where the client's address list is
 built, so the two cannot disagree.
 """
 SWITCHES = frozenset(
-    {"RefuseToStart", "DropCitation", "FailCleanup", "ReturnAtOnce", "RefusePath", "DropPath"}
+    {
+        "RefuseToStart",
+        "DropCitation",
+        "FailCleanup",
+        "ReturnAtOnce",
+        "RefusePath",
+        "DropPath",
+        "LoseBeam",
+    }
 )
 """Records the double has for provoking failures, which the sim must not.
 
@@ -79,6 +87,14 @@ who can write a record.
 
 MARKERS = frozenset({"Simulated"})
 """Records the sim has and the double does not, saying what it is."""
+
+FACILITY = frozenset({"BeamCurrent"})
+"""Records the double serves on the facility's behalf, which no scan server serves.
+
+The beam is the ring's, and a deployment names its record in full rather
+than under the scan server's prefix. The double serves one only so the
+engine's watch of it can be driven, and the sim has no business serving one.
+"""
 
 EXPECTED_RECORDS = 20
 """How many records the sim serves, switches and markers aside.
@@ -119,7 +135,7 @@ def _records(path: Path) -> set[str]:
 def test_the_sim_serves_the_records_the_double_does() -> None:
     """Held to the same shape, so the adapter is proven against what will run."""
     sim = _records(SIM) - MARKERS
-    double = _records(DOUBLE) - SWITCHES
+    double = _records(DOUBLE) - SWITCHES - FACILITY
 
     assert len(sim) == EXPECTED_RECORDS, f"the sim serves {sorted(sim)}"
     assert sim == double, (
@@ -131,7 +147,7 @@ def test_the_sim_serves_the_records_the_double_does() -> None:
 
 def test_the_sim_carries_none_of_the_doubles_switches() -> None:
     """A commissioning server that can be told to misbehave is one that will be."""
-    reached = sorted(_records(SIM) & SWITCHES)
+    reached = sorted(_records(SIM) & (SWITCHES | FACILITY))
     assert not reached, f"the sim declares {reached}, which exist to make a server lie."
 
 

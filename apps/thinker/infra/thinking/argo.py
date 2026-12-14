@@ -156,8 +156,9 @@ INSTRUCTION: Final = (
     "schema of the operation that can be run again. A question a pursuit asked "
     "also carries the pursuit: its goal, the places and compute places it allows, "
     "its budget, and its earlier rounds. A step that broke may name a kind of "
-    "failure: place-unavailable means another allowed place may work, and "
-    "input-unusable means what made the input has to run again.\n\n"
+    "failure: place-unavailable means another allowed place may work, "
+    "input-unusable means what made the input has to run again, and beam-lost "
+    "means the same scan has to be taken again once there is beam.\n\n"
     "Answer with exactly one JSON object and nothing else. No prose, no code "
     "fence, no explanation outside the object.\n\n"
     '{"conclusion": "propose|stop|abstain|refer", "reason": "one sentence", '

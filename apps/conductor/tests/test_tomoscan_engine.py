@@ -27,7 +27,13 @@ from conductor.adapters.tomoscan_engine import (
     UnknownRoutineError,
     UnreachableEngineError,
 )
-from conductor.seams import APPLIED_SETUP, Citation, ReferenceNotCarriedError, WorkHandedOffError
+from conductor.seams import (
+    APPLIED_SETUP,
+    BeamLostError,
+    Citation,
+    ReferenceNotCarriedError,
+    WorkHandedOffError,
+)
 from tests import _tomoscan_ioc
 
 pytestmark = [pytest.mark.channel_access, pytest.mark.usefixtures("tomoscan_ioc")]
@@ -107,6 +113,8 @@ def engine_ready() -> None:
         ("DropCitation", 0),
         ("FailCleanup", 0),
         ("ReturnAtOnce", 0),
+        ("LoseBeam", 0),
+        ("BeamCurrent", _tomoscan_ioc.BEAM),
         ("KeeperExecutionId", " "),
         ("KeeperStepId", " "),
         ("CameraPVPrefix", "conductor-camera-test:"),
@@ -796,3 +804,59 @@ def test_a_station_the_deployment_names_replaces_the_one_read_off_the_prefix() -
     )
 
     assert built.station == ("19bm:TomoScan:", "19bmSoft:")
+
+
+BEAM_RECORD = f"{_tomoscan_ioc.PREFIX}BeamCurrent"
+
+
+def watching_beam(**overrides: object) -> TomoscanEngine:
+    return engine(beam_record=BEAM_RECORD, beam_floor=10.0, **overrides)
+
+
+def test_a_scan_taken_with_beam_throughout_finishes_as_any_scan_does() -> None:
+    ran = watching_beam().run(ROUTINE, {}, CITATION)
+
+    assert ran.cites == CITATION
+    assert ran.engine_reference is not None
+
+
+def test_a_scan_is_not_started_below_the_beam_floor_and_writes_nothing() -> None:
+    before = epics.caget(f"{_tomoscan_ioc.PREFIX}ExposureTime")
+    epics.caput(BEAM_RECORD, _tomoscan_ioc.LOST, wait=True, timeout=10)
+
+    with pytest.raises(BeamLostError, match="no scan was started"):
+        watching_beam().run(ROUTINE, {"ExposureTime": 9.5}, CITATION)
+
+    assert epics.caget(f"{_tomoscan_ioc.PREFIX}ExposureTime") == pytest.approx(before)
+    assert record("KeeperStepId", as_string=True).strip() == ""
+
+
+def test_a_scan_that_lost_beam_and_got_it_back_before_it_ended_fails_as_beam_lost() -> None:
+    epics.caput(f"{_tomoscan_ioc.PREFIX}LoseBeam", 1, wait=True, timeout=10)
+
+    with pytest.raises(BeamLostError, match=r"\.h5 was taken without beam"):
+        watching_beam().run(ROUTINE, {}, CITATION)
+
+    assert float(epics.caget(BEAM_RECORD)) == pytest.approx(_tomoscan_ioc.BEAM)
+    assert record("KeeperStepId", as_string=True).strip() == ""
+
+
+def test_an_engine_given_no_beam_record_starts_and_finishes_a_scan_that_lost_beam() -> None:
+    epics.caput(f"{_tomoscan_ioc.PREFIX}LoseBeam", 1, wait=True, timeout=10)
+
+    ran = engine().run(ROUTINE, {}, CITATION)
+
+    assert ran.cites == CITATION
+
+
+def test_a_beam_record_nothing_answers_to_is_refused_before_anything_is_written() -> None:
+    before = epics.caget(f"{_tomoscan_ioc.PREFIX}ExposureTime")
+
+    with pytest.raises(UnreachableEngineError, match="no scan was started"):
+        engine(
+            beam_record="conductor-tomoscan-test-absent:BeamCurrent",
+            beam_floor=10.0,
+            connect_timeout=0.5,
+        ).run(ROUTINE, {"ExposureTime": 9.5}, CITATION)
+
+    assert epics.caget(f"{_tomoscan_ioc.PREFIX}ExposureTime") == pytest.approx(before)

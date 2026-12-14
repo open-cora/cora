@@ -94,6 +94,10 @@ mistake this fixture exists to catch.
 
 SCAN_SECONDS = 0.6
 
+BEAM = 150.0
+LOST = 0.04
+"""The beam record's value with beam and without, the second as a dumped ring reads."""
+
 
 def _text(value: str, size: int = 256) -> Any:
     """A character waveform, which is how TomoScan serves its strings.
@@ -164,6 +168,17 @@ class TomoscanIOC(PVGroup):
     # adapter should not care which it is talking to, and the only way to
     # show that is to run it against both.
     ReturnAtOnce = pvproperty(value=0, dtype=ChannelType.LONG)
+
+    BeamCurrent = pvproperty(value=BEAM, dtype=ChannelType.DOUBLE)
+    """How much beam there is, which a real facility serves from none of a beamline's servers.
+
+    Served here under the test prefix so the engine can be pointed at it by
+    full name, which is how a deployment names the facility's own record.
+    `LoseBeam` drops it to nearly nothing a third of the way into a scan
+    and puts it back a third of the way from the end, so a scan that ends
+    with beam has still lost it, which is what a refill does.
+    """
+    LoseBeam = pvproperty(value=0, dtype=ChannelType.LONG)
 
     NumAngles = pvproperty(value=1500, dtype=ChannelType.LONG)
     ExposureTime = pvproperty(value=0.1, dtype=ChannelType.DOUBLE)
@@ -257,7 +272,14 @@ class TomoscanIOC(PVGroup):
                 await self.ScanStatus.write("Scanning")
                 await asyncio.sleep(SETTLE_SECONDS)
                 await self.ScanUUID.write(str(uuid.uuid4()))
-                await asyncio.sleep(SCAN_SECONDS)
+                if self.LoseBeam.value:
+                    await asyncio.sleep(SCAN_SECONDS / 3)
+                    await self.BeamCurrent.write(LOST)
+                    await asyncio.sleep(SCAN_SECONDS / 3)
+                    await self.BeamCurrent.write(BEAM)
+                    await asyncio.sleep(SCAN_SECONDS / 3)
+                else:
+                    await asyncio.sleep(SCAN_SECONDS)
                 if self.DropCitation.value:
                     await self.KeeperExecutionId.write("")
                     await self.KeeperStepId.write("")
