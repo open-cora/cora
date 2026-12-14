@@ -59,6 +59,7 @@ class _Custody:
     engine: dict[UUID, list[str]] = field(default_factory=dict[UUID, list[str]])
     filings: dict[UUID, list[UUID]] = field(default_factory=dict[UUID, list[UUID]])
     placings: list[tuple[UUID, str]] = field(default_factory=list[tuple[UUID, str]])
+    entries: list[tuple[UUID, str]] = field(default_factory=list[tuple[UUID, str]])
 
     def under(self, prefix: str) -> list[tuple[UUID, str]]:
         if prefix in self.refusing:
@@ -81,6 +82,12 @@ class _Custody:
         dataset_id = uuid4()
         self.held[dataset_id] = [held_at]
         self.made.append((output.step_id, held_at))
+        return dataset_id
+
+    def entered(self, move: Move, held_at: str) -> UUID:
+        dataset_id = uuid4()
+        self.held[dataset_id] = [held_at]
+        self.entries.append((move.step_id, held_at))
         return dataset_id
 
     def filed(self, step_id: UUID) -> list[tuple[UUID, list[tuple[str, str]]]]:
@@ -202,13 +209,74 @@ def test_a_move_met_again_records_nothing_new_and_counts_what_was_already_there(
     assert len(custody.recorded) == 1
 
 
-def test_a_move_custody_holds_nothing_under_is_reported_as_unmatched() -> None:
-    move = _move(path="logs/run_0006/")
+def test_a_move_custody_holds_nothing_under_enters_custody_against_its_own_step() -> None:
+    custody, move = _Custody(), _move(path="logs/run_0006/")
 
-    arrivals = record_arrivals([move], _Custody())
+    arrivals = record_arrivals([move], custody)
 
-    assert arrivals.unmatched == (move,)
-    assert arrivals.recorded == 0
+    assert arrivals.entered == (move,)
+    assert custody.entries == [(move.step_id, "alcf:logs/run_0006/")]
+    assert [(held, step) for _, held, step in custody.recorded] == [
+        ("19-bm:logs/run_0006/", move.step_id)
+    ]
+    assert arrivals.recorded == 1
+
+
+def test_a_pass_meeting_an_entered_move_again_registers_nothing_more() -> None:
+    custody, move = _Custody(), _move(path="data/hand_0001.h5")
+
+    record_arrivals([move], custody)
+    again = record_arrivals([move], custody)
+
+    assert len(custody.entries) == 1
+    assert (again.entered, again.recorded, again.already) == ((), 0, 1)
+
+
+def test_a_move_into_the_folder_of_an_unfiled_collect_waits_rather_than_entering() -> None:
+    custody, collect = _Custody(), _collect(path="runs/p7/", place="19-bm")
+    move = _move(path="runs/p7/scan_047.h5", origin="19-bm", destination="alcf")
+
+    arrivals = record_arrivals([move], custody, [collect])
+
+    assert arrivals.waiting == (move,)
+    assert (arrivals.entered, custody.entries, custody.recorded) == ((), [], [])
+
+
+def test_a_move_holding_the_whole_folder_of_an_unfiled_collect_waits_too() -> None:
+    custody, collect = _Custody(), _collect(path="runs/p7/", place="19-bm")
+    move = _move(path="runs/", origin="19-bm", destination="alcf")
+
+    arrivals = record_arrivals([move], custody, [collect])
+
+    assert arrivals.waiting == (move,)
+    assert custody.entries == []
+
+
+@pytest.mark.parametrize(
+    ("path", "origin"),
+    [("runs/p8/scan_001.h5", "19-bm"), ("runs/p7/scan_047.h5", "alcf"), ("runs/p", "19-bm")],
+)
+def test_a_move_outside_an_unfiled_collects_folder_still_enters(path: str, origin: str) -> None:
+    custody, collect = _Custody(), _collect(path="runs/p7/", place="19-bm")
+    move = _move(path=path, origin=origin, destination="elsewhere")
+
+    arrivals = record_arrivals([move], custody, [collect])
+
+    assert arrivals.entered == (move,)
+    assert custody.entries == [(move.step_id, f"{origin}:{path}")]
+
+
+def test_a_pass_holds_back_a_move_of_a_scan_its_feed_has_not_filed_yet() -> None:
+    custody, collect = _Custody(), _collect(path="runs/p7/", place="19-bm")
+    move = _move(path="runs/p7/scan_047.h5", origin="19-bm", destination="alcf")
+
+    placements, _, arrivals = place_once(
+        _Tracking(Finished(moves=(move,), outputs=(), collects=(collect,))), custody
+    )
+
+    assert placements.unfiled == (collect,)
+    assert arrivals.waiting == (move,)
+    assert custody.entries == []
 
 
 def test_a_refusal_for_one_move_is_reported_and_the_next_move_is_still_recorded() -> None:

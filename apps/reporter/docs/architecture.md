@@ -38,13 +38,18 @@ its engine reported, so the scan's place address is the step's folder and
 the name of the file it was filed at, read from the plan rather than from
 any setting here. A move carries whatever sits under a path in one place
 to the same path in another, so every dataset custody holds under that
-path gains the same path at the place the move reached. A process writes
+path gains the same path at the place the move reached. When custody
+holds nothing under the path, the data enters custody at the move: a
+dataset recorded against the move's own step at the place it was moved
+from, which then arrives like any other, unless a finished collect's scan
+in that folder is still unfiled, when the move waits for the feed to file
+it. A process writes
 into an output folder inside the place it ran at, so that folder becomes
 a dataset of its own, recorded against the step, and a later move of it
 is an arrival like any other. It names one capability, `Placing`, which
 asks custody which datasets sit under a path or were filed against a
 step, records where a scan landed or a dataset arrived, and registers
-what a process wrote, and it holds the rules for where a scan landed and
+what a process wrote or a move brought in, and it holds the rules for where a scan landed and
 what a move carried. The watcher runs it when told to, finding finished
 collects, moves and processes through `Tracking`, scans and outputs
 first, so a move in the same pass carries what the step before it wrote.

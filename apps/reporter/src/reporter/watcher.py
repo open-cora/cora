@@ -134,7 +134,7 @@ def place_once(tracking: Tracking, placing: Placing) -> tuple[Placements, Output
     finished = tracking.finished()
     placements = record_placements(finished.collects, placing)
     outputs = record_outputs(finished.outputs, placing)
-    return placements, outputs, record_arrivals(finished.moves, placing)
+    return placements, outputs, record_arrivals(finished.moves, placing, placements.unfiled)
 
 
 def _say_placements(placements: Placements, said: set[str]) -> None:
@@ -185,16 +185,27 @@ def _say_outputs(outputs: Outputs, said: set[str]) -> None:
 
 
 def _say_arrivals(arrivals: Arrivals, said: set[str]) -> None:
-    """Report what a pass recorded, and each unmatched move or refusal once per process.
+    """Report what a pass recorded, and each entered, waiting or refused move once per process.
 
-    The same moves come round every pass, so a move that matched nothing
-    would otherwise be reported every minute for as long as it stays
-    among the executions a pass reads.
+    The same moves come round every pass, so a move still waiting would
+    otherwise be reported every minute for as long as it stays among the
+    executions a pass reads.
     """
     if arrivals.recorded:
         print(f"recorded {arrivals.recorded} arrivals over {arrivals.moves} finished moves")
-    for move in arrivals.unmatched:
-        line = f"{move.step_id}: moved {move.origin}:{move.path} and custody holds nothing there"
+    for move in arrivals.entered:
+        line = (
+            f"{move.step_id}: moved {move.origin}:{move.path}, which custody held nothing at, "
+            "so it entered custody at that step"
+        )
+        if line not in said:
+            said.add(line)
+            print(line)
+    for move in arrivals.waiting:
+        line = (
+            f"{move.step_id}: moved {move.origin}:{move.path} before the scan collected "
+            "there was filed, so it waits for that filing"
+        )
         if line not in said:
             said.add(line)
             print(line)
@@ -214,7 +225,7 @@ def _account_for(
     poller asking one service of several: work handed to another service
     stays among the handovers until the poller that follows it reports the
     ending, which for a large transfer is most of an hour. So it is said
-    once per process, as an unmatched arrival is.
+    once per process, as a waiting move is.
     """
     try:
         outcome = resolve(watching, reporting, handover, origin=ORIGIN)

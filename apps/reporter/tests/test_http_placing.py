@@ -83,6 +83,28 @@ def test_a_process_output_is_registered_in_the_place_scheme_against_the_step_tha
     assert "alcf:analysis/a_rec/" in sent.headers["Idempotency-Key"]
 
 
+def test_data_custody_did_not_hold_is_registered_against_the_move_at_its_origin() -> None:
+    keeper = _Keeper(reads={}, statuses=[201])
+    move = Move(
+        execution_id=uuid4(), step_id=uuid4(), path="data/a.h5", origin="19-bm", destination="alcf"
+    )
+
+    dataset_id = HttpPlacing(keeper, keeper, BASE, "token").entered(move, "19-bm:data/a.h5")
+
+    sent = keeper.sent[0]
+    assert dataset_id == keeper.created
+    assert sent.url == f"{BASE}/datasets"
+    assert sent.json == {
+        "execution_id": str(move.execution_id),
+        "step_id": str(move.step_id),
+        "external_ref": {"scheme": "place", "value": "19-bm:data/a.h5"},
+        "occurred_at": None,
+    }
+    assert sent.headers is not None
+    assert str(move.step_id) in sent.headers["Idempotency-Key"]
+    assert "19-bm:data/a.h5" in sent.headers["Idempotency-Key"]
+
+
 def test_a_refused_output_registration_is_raised_rather_than_counted() -> None:
     keeper = _Keeper(reads={}, statuses=[403])
     output = Output(execution_id=uuid4(), step_id=uuid4(), place="alcf", path="analysis/a_rec/")
