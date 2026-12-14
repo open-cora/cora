@@ -29,6 +29,8 @@ REPORTER = TREE_ROOT / "apps/reporter/src/reporter/adapters/http_keeper.py"
 ENTRYPOINT = TREE_ROOT / "apps/reporter/src/reporter/__main__.py"
 EVENTS = TREE_ROOT / "apps/keeper/src/keeper/execution/aggregates/execution/events.py"
 STATE = TREE_ROOT / "apps/keeper/src/keeper/execution/aggregates/execution/state.py"
+CUSTODY_EVENTS = TREE_ROOT / "apps/keeper/src/keeper/custody/aggregates/dataset/events.py"
+CUSTODY_READ = TREE_ROOT / "apps/keeper/src/keeper/custody/aggregates/dataset/read.py"
 EVENT_LOG = TREE_ROOT / "apps/keeper/src/keeper/api/event_log.py"
 
 MINIMUM_EXECUTION_EVENTS = 10
@@ -107,6 +109,25 @@ def test_every_event_the_poller_folds_is_one_the_keeper_writes_with_those_payloa
         "The poller folds names the keeper does not write, so those events are "
         "never folded and nothing says so:\n    " + "\n    ".join(unknown)
     )
+
+
+def test_every_custody_event_the_poller_folds_is_one_the_keeper_writes_with_those_keys() -> None:
+    """Read for where custody once held data, which a misspelling would leave empty."""
+    events = _fields(CUSTODY_EVENTS)
+    folded = _constants(REPORTER)["CUSTODY_FOLDED"]
+
+    assert folded, "the reporter declares no custody event it folds"
+    for kind, keys in folded.items():
+        assert kind in events, f"{kind}: no such event class"
+        assert set(keys) <= events[kind], f"{kind}: reads {keys}, which it does not carry"
+
+
+def test_the_custody_stream_the_poller_folds_is_the_keepers_and_a_beamline_may_read_it() -> None:
+    keeper = _constants(EVENT_LOG)
+    declared = _constants(REPORTER)["CUSTODY"]
+
+    assert declared == _constants(CUSTODY_READ)["DATASET_STREAM_TYPE"]
+    assert declared in keeper["ALL_STREAM_TYPES"] - keeper["ADMIN_ONLY_STREAM_TYPES"]
 
 
 def test_the_poller_reads_a_dispatched_step_by_the_fields_the_keeper_gives_one() -> None:

@@ -43,7 +43,10 @@ holds nothing under the path, the data enters custody at the move: a
 dataset recorded against the move's own step at the place it was moved
 from, which then arrives like any other, unless a finished collect's scan
 in that folder is still unfiled, when the move waits for the feed to file
-it. A process writes
+it. Holding nothing is read from custody's listing, which forgets an
+address once it is withdrawn, so the log is read too: a move of a path
+custody held data at once, at either end, enters nothing, because its
+files are gone rather than unfiled. A process writes
 into an output folder inside the place it ran at, so that folder becomes
 a dataset of its own, recorded against the step, and a later move of it
 is an arrival like any other. It names one capability, `Placing`, which

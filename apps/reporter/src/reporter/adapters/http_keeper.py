@@ -250,6 +250,19 @@ FOLDED: Final = {
     "ExecutionStepEngineAborted": ("step_id",),
     "ExecutionStepEngineFailed": ("step_id",),
 }
+CUSTODY: Final = "Dataset"
+CUSTODY_FOLDED: Final = {
+    "DatasetRegistered": ("external_ref_scheme", "external_ref_value"),
+    "DatasetAddressRegistered": ("external_ref_scheme", "external_ref_value"),
+}
+"""The stream and the events that say custody held data at an address, by the log's names.
+
+Only the registrations, and never a withdrawal, because what is folded
+from them is every address custody has held anything at, including those
+it has since let go. Custody's own listing forgets a withdrawn address,
+and the log is the one reader that does not.
+"""
+
 DISPATCHED_STEP_KEYS: Final = ("id", "procedure_step_id")
 LOGGED_EVENT_KEYS: Final = ("position", "stream_type", "stream_id", "event_type", "payload")
 LOG_PAGE_KEYS: Final = ("items", "next_cursor")
@@ -341,6 +354,7 @@ class HttpTracking:
         self._page = page
         self._cursor: str | None = None
         self._followed: dict[UUID, _Followed] = {}
+        self._once_held: set[str] = set()
         self._runs: dict[str, dict[str, Mapping[str, Any]]] = {}
         self._operations: dict[str, str] = {}
 
@@ -393,7 +407,12 @@ class HttpTracking:
             moves.extend(found.moves)
             outputs.extend(found.outputs)
             collects.extend(found.collects)
-        return Finished(moves=tuple(moves), outputs=tuple(outputs), collects=tuple(collects))
+        return Finished(
+            moves=tuple(moves),
+            outputs=tuple(outputs),
+            collects=tuple(collects),
+            once_held=frozenset(self._once_held),
+        )
 
     def _recent(self) -> list[_Followed]:
         """The newest ended executions, then the newest parked ones, each as far as the window.
@@ -410,7 +429,13 @@ class HttpTracking:
         return ended[:PLACING_WINDOW] + parked[:PLACING_WINDOW]
 
     def _fold(self, event: Mapping[str, Any]) -> None:
-        """Keep what one event says about an execution followed here, and nothing else."""
+        """Keep what one event says about an execution followed here, or where custody held data."""
+        if event["stream_type"] == CUSTODY:
+            if event["event_type"] in CUSTODY_FOLDED:
+                registered: Mapping[str, Any] = event["payload"]
+                if registered["external_ref_scheme"] == PLACE_SCHEME:
+                    self._once_held.add(str(registered["external_ref_value"]))
+            return
         if event["stream_type"] != EXECUTION:
             return
         kind = event["event_type"]
