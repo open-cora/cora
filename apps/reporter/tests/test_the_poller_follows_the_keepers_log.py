@@ -22,6 +22,7 @@ import pytest
 
 from reporter.adapters.http_keeper import (
     CLAIMED,
+    CUSTODY,
     DISPATCHED,
     DISPATCHED_STEP_KEYS,
     DONE,
@@ -254,12 +255,38 @@ def test_an_execution_at_another_beamline_is_left_alone_when_one_is_named() -> N
 def test_events_of_other_streams_and_execution_events_not_folded_change_nothing() -> None:
     keeper = _Keeper()
     run = keeper.dispatch(uuid4())
-    keeper.append("Dataset", "DatasetRegistered", uuid4(), {"beamline": "19-bm"})
+    keeper.append("Dataset", "DatasetManifestRegistered", uuid4(), {"beamline": "19-bm"})
     keeper.append(EXECUTION, "ExecutionStepEngineStarted", run.execution, {"step_id": "x"})
     keeper.append(EXECUTION, "ExecutionSetupsPinned", run.execution, {"pins": []})
     run.handed_off(0, "transfer-7").parked()
 
     assert _tracking(keeper).handovers() == [Handover("transfer-7", run.execution, run.steps[0])]
+
+
+def test_every_place_address_custody_registered_is_once_held_after_it_is_withdrawn() -> None:
+    keeper = _Keeper()
+    dataset = uuid4()
+    for kind, value in (
+        ("DatasetRegistered", "19-bm:cora_test/handoff.bin"),
+        ("DatasetAddressRegistered", "alcf:cora_test/handoff.bin"),
+        ("DatasetAddressRegistered", "/gdata/elsewhere/handoff.bin"),
+    ):
+        scheme = "place" if ":" in value else "path"
+        keeper.append(
+            CUSTODY, kind, dataset, {"external_ref_scheme": scheme, "external_ref_value": value}
+        )
+    for value in ("19-bm:cora_test/handoff.bin", "alcf:cora_test/handoff.bin"):
+        keeper.append(
+            CUSTODY,
+            "DatasetAddressWithdrawn",
+            dataset,
+            {"external_ref_scheme": "place", "external_ref_value": value},
+        )
+
+    assert _tracking(keeper).finished().once_held == {
+        "19-bm:cora_test/handoff.bin",
+        "alcf:cora_test/handoff.bin",
+    }
 
 
 def test_a_log_longer_than_a_page_is_read_to_its_end_and_the_next_pass_resumes_after_it() -> None:

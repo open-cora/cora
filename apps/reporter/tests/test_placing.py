@@ -266,6 +266,63 @@ def test_a_move_outside_an_unfiled_collects_folder_still_enters(path: str, origi
     assert custody.entries == [(move.step_id, f"{origin}:{path}")]
 
 
+@pytest.mark.parametrize(
+    ("path", "once"),
+    [
+        ("cora_test/probe.txt", "alcf:cora_test/probe.txt"),
+        ("cora_test/probe.txt", "19-bm:cora_test/probe.txt"),
+        ("cora_test/", "alcf:cora_test/handoff.bin"),
+        ("cora_test/", "19-bm:cora_test/handoff.bin"),
+    ],
+    ids=[
+        "the-file-where-it-left",
+        "the-file-where-it-arrived",
+        "inside-where-it-left",
+        "inside-where-it-arrived",
+    ],
+)
+def test_a_move_whose_data_custody_held_once_and_let_go_enters_nothing(
+    path: str, once: str
+) -> None:
+    custody, move = _Custody(), _move(path=path, origin="alcf", destination="19-bm")
+
+    arrivals = record_arrivals([move], custody, once_held=[once])
+
+    assert arrivals.let_go == (move,)
+    assert (arrivals.entered, custody.entries, custody.recorded) == ((), [], [])
+
+
+@pytest.mark.parametrize(
+    "once",
+    ["elsewhere:cora_test/probe.txt", "alcf:cora_test/probe.txt.bak", "alcf:cora_test/"],
+    ids=["another-place", "a-longer-name", "the-folder-around-it"],
+)
+def test_data_custody_held_beside_a_move_does_not_keep_it_out(once: str) -> None:
+    custody, move = (
+        _Custody(),
+        _move(path="cora_test/probe.txt", origin="alcf", destination="19-bm"),
+    )
+
+    arrivals = record_arrivals([move], custody, once_held=[once])
+
+    assert arrivals.entered == (move,)
+    assert arrivals.let_go == ()
+
+
+def test_a_pass_reads_what_custody_once_held_from_the_record_it_was_given() -> None:
+    custody, move = _Custody(), _move(path="cora_test/probe.txt", origin="alcf")
+
+    _, _, arrivals = place_once(
+        _Tracking(
+            Finished(moves=(move,), outputs=(), once_held=frozenset({"alcf:cora_test/probe.txt"}))
+        ),
+        custody,
+    )
+
+    assert arrivals.let_go == (move,)
+    assert custody.entries == []
+
+
 def test_a_pass_holds_back_a_move_of_a_scan_its_feed_has_not_filed_yet() -> None:
     custody, collect = _Custody(), _collect(path="runs/p7/", place="19-bm")
     move = _move(path="runs/p7/scan_047.h5", origin="19-bm", destination="alcf")

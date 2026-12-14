@@ -134,7 +134,8 @@ def place_once(tracking: Tracking, placing: Placing) -> tuple[Placements, Output
     finished = tracking.finished()
     placements = record_placements(finished.collects, placing)
     outputs = record_outputs(finished.outputs, placing)
-    return placements, outputs, record_arrivals(finished.moves, placing, placements.unfiled)
+    arrivals = record_arrivals(finished.moves, placing, placements.unfiled, finished.once_held)
+    return placements, outputs, arrivals
 
 
 def _say_placements(placements: Placements, said: set[str]) -> None:

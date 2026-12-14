@@ -52,6 +52,17 @@ data entered custody at this step, and nothing about how it was written.
 After it, a pass meeting the same move again finds the dataset and
 counts the arrival as already recorded.
 
+Holding nothing now is not the same as never having held anything, and
+only the second lets data enter. Custody withdraws an address once the
+copy there is gone, and its listing forgets the address with it, so a
+move whose files were later deleted at both ends looks, to the listing,
+exactly like a move of files nobody filed. Every pass meets old moves
+again, and a restart replays the whole log, so reading the listing alone
+would register the deleted files afresh as present at the place they
+left. The log does not forget, and `once_held` is read from it: a move
+whose path custody held data at, at either end, at any time, enters
+nothing.
+
 A move out of a folder a finished collect wrote into, while that
 collect's scan is not filed yet, waits instead. A feed files a scan a
 little after it ends, and a move proposed in that gap would otherwise
@@ -87,7 +98,7 @@ holds.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -163,11 +174,16 @@ class Collect:
 
 @dataclass(frozen=True, slots=True)
 class Finished:
-    """What the record says finished and left data somewhere, read in one pass."""
+    """What the record says finished and left data somewhere, read in one pass.
+
+    `once_held` is every place address custody has held data at, those it
+    has since let go included, which its listing alone cannot say.
+    """
 
     moves: tuple[Move, ...]
     outputs: tuple[Output, ...]
     collects: tuple[Collect, ...] = ()
+    once_held: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +227,8 @@ class Arrivals:
     `entered` are moves custody held nothing under, whose data entered
     custody against the move's own step. `waiting` are moves out of a
     folder whose collect's scan is not filed yet, held back until it is.
+    `let_go` are moves whose data custody held once, at either end, and
+    no longer holds, so nothing entered.
     `failed` carries the move and what refused it, so one refusal does not
     hide the rest of the pass.
     """
@@ -221,6 +239,7 @@ class Arrivals:
     entered: tuple[Move, ...]
     waiting: tuple[Move, ...]
     failed: tuple[tuple[Move, str], ...]
+    let_go: tuple[Move, ...] = ()
 
 
 @runtime_checkable
@@ -310,21 +329,35 @@ def awaits(move: Move, collect: Collect) -> bool:
     return move.path.endswith("/") and collect.path.startswith(move.path)
 
 
+def held_once(move: Move, once_held: Iterable[str]) -> bool:
+    """Whether custody ever held data at what a move took, at the place it left or reached."""
+    reached = replace(move, origin=move.destination)
+    return any(
+        inside(held, move) is not None or inside(held, reached) is not None for held in once_held
+    )
+
+
 def record_arrivals(
-    moves: Iterable[Move], placing: Placing, unfiled: Iterable[Collect] = ()
+    moves: Iterable[Move],
+    placing: Placing,
+    unfiled: Iterable[Collect] = (),
+    once_held: Iterable[str] = (),
 ) -> Arrivals:
     """Record every dataset each finished move carried at the place it reached.
 
     A move custody held nothing under brings its data into custody first,
     unless it reaches into the folder of one of the `unfiled` collects, in
-    which case it waits for that scan to be filed. Each move is handled on
+    which case it waits for that scan to be filed, or custody held data
+    there once and let it go, which `once_held` says. Each move is handled on
     its own. One that raises is reported and the pass goes on, because a
     refusal for one dataset says nothing about the next move's.
     """
     pending = tuple(unfiled)
+    held = frozenset(once_held)
     counted = recorded = already = 0
     entered: list[Move] = []
     waiting: list[Move] = []
+    let_go: list[Move] = []
     failed: list[tuple[Move, str]] = []
     for move in moves:
         counted += 1
@@ -337,6 +370,9 @@ def record_arrivals(
             if not carried:
                 if any(awaits(move, collect) for collect in pending):
                     waiting.append(move)
+                    continue
+                if held_once(move, held):
+                    let_go.append(move)
                     continue
                 carried = [(placing.entered(move, address(move.origin, move.path)), move.path)]
                 entered.append(move)
@@ -354,6 +390,7 @@ def record_arrivals(
         entered=tuple(entered),
         waiting=tuple(waiting),
         failed=tuple(failed),
+        let_go=tuple(let_go),
     )
 
 
@@ -471,6 +508,7 @@ __all__ = [
     "Placing",
     "address",
     "awaits",
+    "held_once",
     "inside",
     "landed",
     "place_address",
