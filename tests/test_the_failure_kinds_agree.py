@@ -1,10 +1,10 @@
 """The kinds of failure, spelled out in the project that raises them and the one that reads them.
 
-`apps/conductor/src/conductor/seams.py` declares three kinds of failure
+`apps/conductor/src/conductor/seams.py` declares four kinds of failure
 and the error class it raises for each, and the class name is all that
 reaches the record about a broken step. `apps/thinker/infra/thinking/kinds.py`
-reads a broken step's cause back into a kind, so it spells the same three
-class names beside the same three words.
+reads a broken step's cause back into a kind, so it spells the same four
+class names beside the same four words.
 
 Neither can import the other, because they ship as separate repositories,
 and each project's suite enumerates only its own directory. This is the
@@ -34,7 +34,7 @@ TREE = Path(__file__).resolve().parents[1]
 RAISING = TREE / "apps" / "conductor" / "src" / "conductor" / "seams.py"
 READING = TREE / "apps" / "thinker" / "infra" / "thinking" / "kinds.py"
 
-EXPECTED = 3
+EXPECTED = 4
 """How many kinds both sides declare.
 
 Pinned so that two tables both read as empty pass loudly rather than

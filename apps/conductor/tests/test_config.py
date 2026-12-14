@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from conductor.claims import Scope
-from conductor.config import ConfigError, TomoscanServer, from_mapping, load
+from conductor.config import Beam, ConfigError, TomoscanServer, from_mapping, load
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -491,3 +491,52 @@ def test_a_scan_timeout_of_zero_is_refused_rather_than_read_as_no_bound() -> Non
 
     with pytest.raises(ConfigError, match="greater than zero"):
         from_mapping(settings)
+
+
+def _beam_settings(beam: object) -> dict[str, object]:
+    settings = _settings()
+    settings["run"] = {"prefix": "19bm:TomoScan:", "routines": ["collect"], "beam": beam}
+    return settings
+
+
+def test_a_run_table_naming_no_beam_starts_scans_without_asking() -> None:
+    settings = _settings()
+    settings["run"] = {"prefix": "19bm:TomoScan:", "routines": ["collect"]}
+
+    (engine,) = from_mapping(settings).engines
+
+    assert isinstance(engine, TomoscanServer)
+    assert engine.beam is None
+
+
+def test_a_run_table_naming_a_beam_carries_its_record_and_floor() -> None:
+    (engine,) = from_mapping(_beam_settings({"record": "ring:current", "floor": 10})).engines
+
+    assert isinstance(engine, TomoscanServer)
+    assert engine.beam == Beam(record="ring:current", floor=10.0)
+
+
+@pytest.mark.parametrize(
+    ("beam", "said"),
+    [
+        ("ring:current", r"run\.beam must be a table"),
+        ({"floor": 10}, r"run\.beam\.record must name a record"),
+        ({"record": " ", "floor": 10}, r"run\.beam\.record must name a record"),
+        ({"record": "ring:current"}, r"run\.beam\.floor must be a number"),
+        ({"record": "ring:current", "floor": True}, r"run\.beam\.floor must be a number"),
+        ({"record": "ring:current", "floor": 0}, "greater than zero"),
+        ({"record": "ring:current", "floor": 10, "least": 5}, r"takes only record and floor"),
+    ],
+    ids=[
+        "not-a-table",
+        "no-record",
+        "blank-record",
+        "no-floor",
+        "a-boolean",
+        "zero",
+        "a-stray-key",
+    ],
+)
+def test_a_beam_table_that_cannot_be_watched_is_refused_at_load(beam: object, said: str) -> None:
+    with pytest.raises(ConfigError, match=said):
+        from_mapping(_beam_settings(beam))

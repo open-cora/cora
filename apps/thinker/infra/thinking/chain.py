@@ -47,6 +47,7 @@ and only the first broken step is read, because a walk stops there.
     a third failure of one kind in this pursuit     ->  Refer, out-of-tries
     another beamline, or not one operation per name ->  Abstain, or Refer
     no granted compute place left untried           ->  Refer, place-unavailable
+    beam lost                                       ->  Propose the plan again, beam-lost
     input unusable                                  ->  Propose the plan again
     a place unavailable, no scan taken yet          ->  Refer, place-unavailable
     the move back found its destination unavailable ->  Propose that move again
@@ -147,6 +148,7 @@ from typing import TYPE_CHECKING, Final, cast
 
 from kinds import (
     ACCESS_REFUSED,
+    BEAM_LOST,
     INPUT_UNUSABLE,
     OUT_OF_TRIES,
     PLACE_UNAVAILABLE,
@@ -369,6 +371,19 @@ class Chain:
                     f"{', '.join(case.pursuit.compute_places) or 'none at all'}."
                 ),
                 grounds=PLACE_UNAVAILABLE,
+            )
+
+        if kind == BEAM_LOST:
+            scanned, processed = _folders(case.execution_id)
+            return Propose(
+                runs=_plan(operations, case.execution_id, place),
+                said=(
+                    f"Step {failed.index} lost beam{_at(failed)}, so its scan holds no "
+                    f"data worth processing. The scan is taken again at {BEAMLINE} into "
+                    f"{scanned} once there is beam and processed at {place} into "
+                    f"{processed}. This is try {tried} of {TRIES} for {kind}."
+                ),
+                grounds=BEAM_LOST,
             )
 
         if kind == INPUT_UNUSABLE:

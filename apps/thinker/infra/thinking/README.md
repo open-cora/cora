@@ -141,14 +141,17 @@ tries what the pursuit grants first:
     access refused                                  ->  Refer, access-refused
     a third failure of one kind in this pursuit     ->  Refer, out-of-tries
     no granted compute place left untried           ->  Refer, place-unavailable
+    beam lost                                       ->  Propose the plan again, beam-lost
     input unusable                                  ->  Propose the plan again
     a place unavailable, no scan taken yet          ->  Refer, place-unavailable
     the move back found its destination unavailable ->  Propose that move again
     a place unavailable                             ->  Propose the scan onward
 ```
 
-The word after each is the grounds the answer carries. Unusable input is
-scanned again into a fresh folder. An unavailable place is replaced by the
+The word after each is the grounds the answer carries. A scan that lost
+beam, and unusable input, are both scanned again into a fresh folder: the
+first because its frames hold nothing worth processing, the second
+because what made the input has to run again. An unavailable place is replaced by the
 next compute place the pursuit grants that it has not already found
 unavailable, and the scan already taken is moved there, processed and the
 result moved back, or processed where it is when that place is the

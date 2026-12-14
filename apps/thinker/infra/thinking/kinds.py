@@ -1,8 +1,8 @@
 """The kinds of failure a conductor names, and the word for each.
 
 A conductor reports a broken step's cause as the class of the error that
-broke it, and three of those classes name a kind: what can be done next,
-rather than what any service called its fault. Those three classes are
+broke it, and four of those classes name a kind: what can be done next,
+rather than what any service called its fault. Those four classes are
 the conductor's, and this package cannot import them: the two ship as
 separate repositories. So their names are spelled here, and a check in the
 development tree that holds both compares this table with the one the
@@ -40,11 +40,15 @@ INPUT_UNUSABLE: Final = "input-unusable"
 ACCESS_REFUSED: Final = "access-refused"
 """The place refused this account, which only a person can change."""
 
+BEAM_LOST: Final = "beam-lost"
+"""The beam was not there for all of a scan, so the same scan is taken again."""
+
 KINDS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "PlaceUnavailableError": PLACE_UNAVAILABLE,
         "InputUnusableError": INPUT_UNUSABLE,
         "AccessRefusedError": ACCESS_REFUSED,
+        "BeamLostError": BEAM_LOST,
     }
 )
 """Each class a conductor raises for a kind, and the word for that kind."""
@@ -103,6 +107,7 @@ def tries(case: Case, kind: str) -> int:
 
 __all__ = [
     "ACCESS_REFUSED",
+    "BEAM_LOST",
     "INPUT_UNUSABLE",
     "KINDS",
     "OUT_OF_TRIES",

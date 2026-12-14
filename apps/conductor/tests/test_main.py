@@ -537,3 +537,22 @@ def test_a_stop_signal_lets_the_walk_in_progress_finish_and_report() -> None:
 
     assert moved == ["2bmb:m1", "2bmb:m2", "2bmb:m3"], "the walk ran to its last step"
     assert reported == [(0, "Done"), (1, "Done"), (2, "Done"), ("end", "walk_ended")]
+
+
+def test_a_configured_beam_reaches_the_engine_that_watches_it() -> None:
+    config = from_mapping(
+        {
+            "beamline": "19-bm",
+            "keeper": {"base_url": "https://a.example", "token": "t"},
+            "run": {
+                "prefix": "19bm:TomoScan:",
+                "routines": ["collect"],
+                "beam": {"record": "ring:current", "floor": 10},
+            },
+        }
+    )
+
+    engine = repertoire_for(config).engines["collect"]
+
+    assert isinstance(engine, TomoscanEngine)
+    assert (engine.beam_record, engine.beam_floor) == ("ring:current", 10.0)

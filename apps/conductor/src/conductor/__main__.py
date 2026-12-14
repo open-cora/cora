@@ -58,7 +58,7 @@ import importlib
 import signal
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
@@ -181,17 +181,13 @@ def _offered(choice: EngineChoice) -> tuple[frozenset[str], Running]:
             scan_timeout=bound,
             places=places,
             station=station,
+            beam=beam,
         ):
-            engine: Running = (
-                TomoscanEngine(prefix=prefix, routines=routines, places=places, namespaces=station)
-                if bound is None
-                else TomoscanEngine(
-                    prefix=prefix,
-                    routines=routines,
-                    places=places,
-                    namespaces=station,
-                    scan_timeout=bound,
-                )
+            settings: dict[str, Any] = {} if bound is None else {"scan_timeout": bound}
+            if beam is not None:
+                settings |= {"beam_record": beam.record, "beam_floor": beam.floor}
+            engine: Running = TomoscanEngine(
+                prefix=prefix, routines=routines, places=places, namespaces=station, **settings
             )
         case EngineProfile(profile=profile, routines=routines):
             engine = _built_by(profile)

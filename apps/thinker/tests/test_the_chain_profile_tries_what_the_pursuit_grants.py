@@ -151,6 +151,7 @@ def _earlier(name: str, steps: tuple[Step, ...]) -> Case:
 
 UNAVAILABLE = _broke("PlaceUnavailableError")
 UNUSABLE = _broke("InputUnusableError")
+LOST_BEAM = _broke("BeamLostError")
 
 
 def test_a_compute_place_down_processes_the_scan_where_it_already_is() -> None:
@@ -277,6 +278,32 @@ def test_unusable_input_scans_again_into_a_fresh_folder() -> None:
         ),
         Run("op-move", {"path": FRESH_REC, "from": "alcf", "to": "19-bm"}),
     )
+
+
+def test_a_scan_that_lost_beam_is_taken_again_into_a_fresh_folder_with_the_same_plan() -> None:
+    case = _pursued((_collect(LOST_BEAM),), _pursuit())
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Propose)
+    assert conclusion.grounds == "beam-lost"
+    assert conclusion.runs[0] == Run(
+        "op-collect", {"config": "smoke-19bm", "at": "19-bm", "output": FRESH_SCAN}
+    )
+    assert conclusion.runs[-1] == Run("op-move", {"path": FRESH_REC, "from": "alcf", "to": "19-bm"})
+    assert "lost beam" in conclusion.said
+
+
+def test_the_third_scan_to_lose_beam_in_a_pursuit_refers_with_the_history() -> None:
+    first = _earlier("exec-0", (_collect(LOST_BEAM),))
+    second = _earlier("exec-1", (_collect(LOST_BEAM),))
+    case = _pursued((_collect(LOST_BEAM),), _pursuit(first, second))
+
+    conclusion = _loaded().conclude(case)
+
+    assert isinstance(conclusion, Refer)
+    assert conclusion.grounds == "out-of-tries"
+    assert "exec-0 beam-lost" in conclusion.said
 
 
 def test_refused_access_refers_to_a_person_and_says_where() -> None:

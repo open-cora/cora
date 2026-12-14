@@ -100,6 +100,12 @@ class PV:
         when the record sets none, and `enum_strs` for a choice. None when
         the server did not answer in time.
         """
+    def add_callback(self, callback: Callable[..., None], /) -> int:
+        """Hear every update the channel's own subscription delivers, until removed.
+
+        The number returned is what removes it again.
+        """
+    def remove_callback(self, index: int, /) -> None: ...
     def clear_auto_monitor(self) -> None:
         """Drop the subscription a channel takes out for itself as it connects."""
     def disconnect(self) -> None: ...
