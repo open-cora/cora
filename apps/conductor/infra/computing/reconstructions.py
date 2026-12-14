@@ -210,7 +210,7 @@ nobody has seen would turn a new status into an outage.
 """
 
 NODE_KINDS: Final = frozenset({PLACE_UNAVAILABLE, INPUT_UNUSABLE})
-"""The kinds of refusal the compute node can name, which is two of the three.
+"""The kinds of refusal the compute node can name, which leave out access refused.
 
 The node cannot tell an identity that may not act from anything else,
 because by the time it runs the service has already let the work in.

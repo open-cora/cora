@@ -20,6 +20,7 @@ function, run over the registers and over rows made to break it.
 
 import re
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -68,6 +69,51 @@ def _setups(beamline: str, register: str) -> dict[str, dict[str, object]]:
         for name, table in _tables(beamline, register).items()
         if isinstance(table, dict)
     }
+
+
+def _bounds(beamline: str, register: str) -> dict[str, dict[str, object]]:
+    """The tables under `bounds` in one of a beamline's setup registers, by setup and setting."""
+    path = BEAMLINES / beamline / register
+    if not path.is_file():
+        return {}
+    tables: dict[str, object] = tomllib.loads(path.read_text(encoding="utf-8")).get("bounds", {})
+    return {
+        name: cast("dict[str, object]", table)
+        for name, table in tables.items()
+        if isinstance(table, dict)
+    }
+
+
+PINNING = ("script-sha256", "manifest-sha256")
+PINNED = ("script", "script-sha256", "manifest", "manifest-sha256")
+"""The settings by which a batch job's setup pins what it runs, and what each pin holds still.
+
+A setup holding either digest pins its program and the code it calls, and
+the pin is only worth its revision if no step can move it: an override of
+the program, the list or a digest would run something nobody approved
+under a revision that says it was.
+"""
+
+
+def _loose_pins(
+    setups: Mapping[str, Mapping[str, object]], bounds: Mapping[str, Mapping[str, object]]
+) -> list[str]:
+    """The pinned settings a step could override, in setups that pin by digest."""
+    found: list[str] = []
+    for name, settings in setups.items():
+        if not any(key in settings for key in PINNING):
+            continue
+        held = bounds.get(name, {})
+        for key in PINNED:
+            if key not in settings:
+                continue
+            bound: object = held.get(key) or {}
+            allowed = None
+            if isinstance(bound, dict):
+                allowed = cast("dict[str, object]", bound).get("enum")
+            if allowed != [settings[key]]:
+                found.append(f"{name!r} pins by digest and a step could override {key!r}")
+    return found
 
 
 def _steps(beamline: str, operation: str) -> list[Step]:
@@ -166,3 +212,47 @@ def test_every_setup_is_a_table_holding_at_least_one_setting(beamline: str, regi
         if not isinstance(settings, dict) or not settings
     ]
     assert not empty, f"{beamline}'s {register} holds {empty}, which name no setting to write"
+
+
+@pytest.mark.parametrize(("beamline", "register"), HELD)
+def test_no_step_can_override_what_a_setup_pins(beamline: str, register: str) -> None:
+    found = _loose_pins(_setups(beamline, register), _bounds(beamline, register))
+    assert not found, "\n".join(found)
+
+
+PINNED_JOB: dict[str, object] = {
+    "script": "/project/code/run_levels.pbs",
+    "script-sha256": "a" * 64,
+    "manifest": "/project/code/pins.sha256",
+    "manifest-sha256": "b" * 64,
+    "nodes": 32,
+}
+HELD_STILL: dict[str, object] = {key: {"enum": [PINNED_JOB[key]]} for key in PINNED}
+
+
+@pytest.mark.parametrize("loosened", PINNED)
+def test_a_pinning_setup_letting_a_step_move_a_pin_is_found(loosened: str) -> None:
+    bounds: dict[str, object] = {key: bound for key, bound in HELD_STILL.items() if key != loosened}
+    if loosened == "script":
+        bounds[loosened] = {"pattern": "^/project/code/.*[.]pbs$"}
+
+    found = _loose_pins({"levels": PINNED_JOB}, {"levels": bounds})
+
+    assert found == [f"'levels' pins by digest and a step could override {loosened!r}"]
+
+
+def test_a_pinning_setup_holding_every_pin_still_is_not_found() -> None:
+    assert _loose_pins({"levels": PINNED_JOB}, {"levels": HELD_STILL}) == []
+
+
+def test_a_setup_pinning_nothing_is_not_held_to_the_pin_rule() -> None:
+    unpinned: dict[str, object] = {"script": "/project/code/run_levels.pbs", "nodes": 32}
+    assert _loose_pins({"levels": unpinned}, {}) == []
+
+
+def test_a_pin_bounded_to_more_than_its_own_value_is_found() -> None:
+    bounds: dict[str, object] = {**HELD_STILL, "script-sha256": {"enum": ["a" * 64, "c" * 64]}}
+
+    found = _loose_pins({"levels": PINNED_JOB}, {"levels": bounds})
+
+    assert found == ["'levels' pins by digest and a step could override 'script-sha256'"]
