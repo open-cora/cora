@@ -162,6 +162,28 @@ reached. A scan that outlives its bound is the case to know about: its stage
 keeps turning after the hold is let go, exactly as it did before parking
 existed.
 
+Work a job is parked on can be stopped. Somebody asks the record, naming the
+step, and the record keeps the request and nothing else. Between two asks for
+work a conductor reads the requests at its beamline, and hands each one whose
+routine it runs to the engine that handed the work off, which asks its far side
+to cancel it. It asks once and remembers that only while it runs. From there
+nothing is new: whatever watches the far side reports the work ended, the job
+reads ready, and a walk takes it back and closes it with the rest skipped.
+
+```
+   somebody asks the record to stop the work the job waits on
+   [ Done ][ HandedOff ][         ][         ]    still parked, request kept
+
+   a conductor asks the far side to cancel it, and the watcher hears it end
+   [ Done ][ HandedOff ][ Skipped ][ Skipped ]    and the record is closed
+```
+
+Not every far side can stop work it was given. A batch scheduler cancels a
+queued or running job and a transfer service cancels a task, while a function
+service that has started a task cannot be asked to stop it; a conductor whose
+engine cannot stop the work says so once in its log, and the job waits for the
+work to end on its own.
+
 ### Who records where the data went, and why it is not this
 
 Not a conductor. A conductor did this once, for engines that answered with

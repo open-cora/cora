@@ -64,7 +64,7 @@ def test_an_agent_holds_nothing_the_beamline_it_stands_at_does_not() -> None:
         assert not beyond, f"the agent at {beamline} holds more than {beamline}: {sorted(beyond)}"
 
 
-def test_an_agent_adopts_only_where_it_stands_and_writes_only_advice_and_judgement() -> None:
+def test_an_agent_adopts_and_cancels_only_where_it_stands_and_otherwise_only_advises() -> None:
     matrix = _policy_matrix()
     reads = {*matrix.READS, *matrix.LOG_READS}
     for beamline in matrix.AGENT_BEAMLINES:
@@ -79,4 +79,5 @@ def test_an_agent_adopts_only_where_it_stands_and_writes_only_advice_and_judgeme
             ("ProposePlan", None),
             ("RecordDatasetFinding", None),
             ("AdoptProposal", beamline),
+            ("RequestExecutionCancellation", beamline),
         }

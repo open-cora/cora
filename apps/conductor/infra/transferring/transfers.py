@@ -164,9 +164,14 @@ for another name is a place that cannot take the data, though the fault
 does not say which end of the move it is.
 
 A task reported failed this way is still running at the service until
-its deadline. Nothing here cancels it, for the reason the adapter
-gives: a walk's verdict is a fact about this process and not about the
-work. A deployment that wants them reaped does it from outside.
+its deadline. Nothing here cancels it for that, for the reason the
+adapter gives: a walk's verdict is a fact about this process and not
+about the work. A deployment that wants them reaped does it from outside.
+
+What does cancel a task is somebody asking the record to stop the work a
+step handed off, which reaches this through `cancel`. The service marks
+a cancelled task failed, so a watcher reports the step failed rather
+than aborted, and the walk taken back closes the same way either way.
 """
 
 
@@ -184,7 +189,8 @@ def _required(name: str) -> str:
 class GlobusTransfers:
     """Submitting a move and asking after it, over the Globus Transfer API.
 
-    The two methods `Transferring` declares, and nothing else. Every item
+    The two methods `Transferring` declares and the one `Cancelling` does,
+    and nothing else. Every item
     of one step goes out as a single task, so one step is one reference
     and a watcher resolving it later has one thing to ask about. Every
     task is sent at `SYNC_LEVEL`, which is how this keeps the promise
@@ -215,6 +221,15 @@ class GlobusTransfers:
                 data.add_item(item.source_path, item.destination_path)
         submitted: Any = self.client.submit_transfer(data)
         return str(submitted["task_id"])
+
+    def cancel(self, reference: str) -> None:
+        """Ask Transfer to cancel the task, which it answers before the task has stopped."""
+        try:
+            self.client.cancel_task(reference)
+        except GlobusError as unanswered:
+            raise NoAnswerError(
+                f"Transfer could not be asked to cancel {reference}: {type(unanswered).__name__}"
+            ) from unanswered
 
     def state(self, reference: str) -> Said:
         """What Transfer says, with a fault it will never recover from read as a failure.

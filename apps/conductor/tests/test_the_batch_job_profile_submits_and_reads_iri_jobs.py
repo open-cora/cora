@@ -55,6 +55,7 @@ class _Client:
 
     posts: list[Any] = field(default_factory=list[Any])
     gets: list[Any] = field(default_factory=list[Any])
+    deletes: list[Any] = field(default_factory=list[Any])
     sent: list[tuple[str, str, dict[str, Any]]] = field(
         default_factory=list[tuple[str, str, dict[str, Any]]]
     )
@@ -66,6 +67,10 @@ class _Client:
     def get(self, url: str, **given: Any) -> Any:
         self.sent.append(("GET", url, given))
         return self._next(self.gets)
+
+    def delete(self, url: str, **given: Any) -> Any:
+        self.sent.append(("DELETE", url, given))
+        return self._next(self.deletes)
 
     @staticmethod
     def _next(script: list[Any]) -> Any:
@@ -334,6 +339,54 @@ def test_a_job_in_any_other_state_is_still_going(profile: Any, state: str) -> No
 def test_a_status_question_without_an_answer_raises_no_answer(profile: Any, answer: Any) -> None:
     with pytest.raises(NoAnswerError):
         _jobs(profile, _Client(gets=[answer])).state(f"iri|{RESOURCE}|{JOB}")
+
+
+def test_a_job_is_cancelled_by_a_delete_naming_its_resource_and_id_under_a_token(
+    profile: Any,
+) -> None:
+    client = _Client(deletes=[_Answer(204)])
+
+    _jobs(profile, client).cancel(f"iri|{RESOURCE}|{JOB}")
+
+    assert [(method, url) for method, url, _ in client.sent] == [
+        ("DELETE", f"{API}/compute/cancel/{RESOURCE}/{JOB}")
+    ]
+    assert client.sent[0][2]["headers"] == {"Authorization": "Bearer a-token"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "raised"),
+    [
+        (_profiles.HTTPError("reset"), NoAnswerError),
+        (_Answer(401, {"detail": "expired"}), AccessRefusedError),
+        (_Answer(404, {"detail": "no such job"}), ComputeError),
+        (_Answer(502), ComputeError),
+    ],
+)
+def test_a_cancel_the_facility_did_not_take_raises_rather_than_passing_for_done(
+    profile: Any, answer: Any, raised: type[Exception]
+) -> None:
+    with pytest.raises(raised):
+        _jobs(profile, _Client(deletes=[answer])).cancel(f"iri|{RESOURCE}|{JOB}")
+
+
+def test_a_cancel_naming_no_iri_job_is_refused_before_anything_is_asked(profile: Any) -> None:
+    client = _Client()
+
+    with pytest.raises(ComputeError):
+        _jobs(profile, client).cancel(JOB)
+    assert client.sent == []
+
+
+def test_the_batch_job_engine_offers_a_stop_through_its_cancel(profile: Any) -> None:
+    client = _Client(deletes=[_Answer(204)])
+    engine = GlobusProcess(
+        computes=_jobs(profile, client), routines=frozenset({"process"}), places={"alcf": PLACE}
+    )
+
+    engine.stop("process", f"iri|{RESOURCE}|{JOB}")
+
+    assert [method for method, _, _ in client.sent] == ["DELETE"]
 
 
 @pytest.mark.parametrize("reference", [JOB, f"tomoscan|{RESOURCE}|{JOB}", "iri||"])

@@ -35,6 +35,15 @@ first match win at the first step of the day.
 from a fault and reports `Declined`, which says the work reached a
 beamline that does not do this thing. A `KeyError` would arrive as
 `Broke` and send somebody looking for a broken conductor.
+
+## Why stopping goes through the same table
+
+Work a step handed off is stopped by the engine that handed it off,
+because that engine holds the credential the far side asks for and knows
+what its reference means. So `stop` picks an engine by routine exactly as
+`run` does, and an engine with no way to stop work is refused with
+`StopNotOfferedError` rather than skipped, so a request that went nowhere
+says so.
 """
 
 from __future__ import annotations
@@ -43,7 +52,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
-from conductor.seams import RoutineNotRunHereError
+from conductor.seams import RoutineNotRunHereError, StopNotOfferedError, Stopping
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -166,6 +175,19 @@ class Repertoire:
                 f"this conductor was asked to run {routine!r} and runs {known}",
             )
         return engine.run(routine, parameters, cites)
+
+    def stop(self, routine: str, reference: str) -> None:
+        """Ask whichever engine runs that routine to stop the work it handed off."""
+        engine = self.engines.get(routine)
+        if engine is None:
+            known = ", ".join(sorted(self.engines)) or "nothing"
+            raise RoutineNotRunHereError(
+                routine,
+                f"this conductor was asked to stop work by {routine!r} and runs {known}",
+            )
+        if not isinstance(engine, Stopping):
+            raise StopNotOfferedError(routine, "its engine hands no work off")
+        engine.stop(routine, reference)
 
 
 __all__ = [

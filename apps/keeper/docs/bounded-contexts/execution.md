@@ -250,6 +250,7 @@ Neither execution table hears the pin. The execution summary keeps a status and 
 | One of its steps ended | `POST /executions/{execution_id}/steps` | `report_step` | `204` |
 | An engine moved a step's run | `POST /executions/{execution_id}/steps/{step_id}/run` | `report_step_run` | `204` |
 | It stopped at work still running elsewhere | `POST /executions/{execution_id}/park` | `park_execution` | `204` |
+| Somebody wants that work stopped | `POST /executions/{execution_id}/steps/{step_id}/cancel` | `request_execution_cancellation` | `204` |
 | Nothing more is coming | `POST /executions/{execution_id}/end` | `end_execution` | `204` |
 | Read one back | `GET /executions/{execution_id}` | `get_execution` | `200` with the execution and its steps |
 | Find executions | `GET /executions` | `list_executions` | `200` with a page of executions |
@@ -297,6 +298,7 @@ There are four derived tables, one per aggregate, and none holds state the fold 
    ExecutionStepEngine*    execution_id, step_id, occurred_at,
                            and engine_reference on Started alone
    ExecutionParked      execution_id, occurred_at
+   ExecutionCancellationRequested  execution_id, step_id, occurred_at
    ExecutionEnded       execution_id, occurred_at
 ```
 
@@ -448,6 +450,7 @@ A report that does not follow is a 409 and not a 400, and that correction was ma
 | `ExecutionAlreadyEndedError` | 409 | A step report, a parking or a close arrived for an execution that had already closed. |
 | `ExecutionStepAlreadyReportedError` | 409 | That step already has an outcome, and a step ends exactly once. |
 | `ExecutionStepCannotBeReportedError` | 409 | A step was reported for an execution that is parked, waiting on work a step handed off. A claim takes it back once it is ready. Carries the status. |
+| `ExecutionStepCannotBeCancelledError` | 409 | A cancel named a step whose work nothing waits on: the execution is not parked, or not at that step, the step handed nothing off, or a cancel was asked for already. Says which. |
 | `StepRunCannotBeReportedError` | 409 | The engine report does not follow the engine state already recorded. Carries both. |
 | `ConcurrencyError` | 409 | The execution or the setup changed between the read and the write. Reload and decide again. |
 | `IdempotencyConflictError` | 422 | The same retry key arrived with a different body. |
@@ -747,6 +750,30 @@ The answer is a page and not a single execution, and nothing reserves a row for 
 
 The ready ask is never held, and the reason is the trigger. It fires when a row is inserted, which is a dispatch, and a parked execution becomes ready by an update. A held request woken by that update would be asking for dispatched work and find none, so nothing fires for it, and a conductor finds ready work at its next ask: at once after a walk, and at most one held wait later when it is idle. A transfer that took an hour can afford thirty seconds.
 
+## Stopping work a step handed off
+
+A parked execution waits on work somewhere this system cannot see: a batch
+job queued at a computing facility, a transfer between two stores. Somebody
+may want that work stopped, because it hung or because it is the wrong work,
+and `request_execution_cancellation` records that they asked. It names the
+step, which has to be the one the execution is parked at, and it is fenced at
+the beamline written on the execution, so a principal can ask only about work
+dispatched where it stands.
+
+The request is all this records. The driver that started the work holds the
+credential that can stop it, so a conductor reads parked executions at its
+beamline, finds a step carrying `cancel_requested` whose engine has not ended
+it, and asks the service. Nothing records that it asked: whether the service
+took the request can be read back from the service, and what the record needs
+arrives the way it always did, as an engine report from whatever watches the
+work, `Aborted` when the stopping took. From there nothing is new. The
+execution reads ready, a driver takes it back, finds the work did not
+complete, and closes the walk with the rest skipped.
+
+A request does not move the execution. It stays parked until that report
+lands, because asking is not stopping, and the work may finish before the
+service hears.
+
 ## An execution cannot check the engine run its step opened
 
 A procedure's genesis checks that every operation it cites exists, and that check is real. The equivalent one scale down is unavailable, and the reason is worth stating rather than discovering.
@@ -822,6 +849,8 @@ What a driving surface would still add is the asking side of a pause, which is a
        report_step_run/         one slice, six reports on a discriminator
        park_execution/          stops a walk at work still running
                                 elsewhere, until a claim takes it back
+       request_execution_cancellation/  asks for that work to be stopped,
+                                fenced at the beamline it reads off the record
        end_execution/
        get_execution/
        list_executions/
@@ -871,6 +900,12 @@ A shared shell for near-identical update handlers. It was built for the five tra
 Any way to say which of two active operations named `count` is the one to use now. Retiring narrows the question without answering it: a retired operation is never the one, and a listing leaves it out, but two active operations under one name are still two, and choosing between them is still the caller's. A caller resolving a name knows which engine it is speaking to and this system does not, so the mapping belongs with the caller.
 
 Anything that ends an execution a retirement left behind. One dispatched before its procedure or its operation was retired stays dispatched, and nothing here ends it; that is the orphaned-execution question, and a retirement is not an answer to it.
+
+Any way to stop a step while it is being walked. A request is taken only for
+a parked execution, because a step still being walked has its driver right
+there, waiting on the engine, and stopping it means the driver watching for a
+request while it waits and telling the engine to abort, which at a beamline is
+a write to the station itself.
 
 Anything that notices a parked execution whose work never ends. A transfer retrying a missing file for a day leaves its execution parked for a day, waiting rather than abandoned, and nothing reports it; the staleness read the orphaned-execution question was answered with would show it by its age, once built. Ending it is a person's call, with `end_execution`, which a parked execution takes as any live one does.
 

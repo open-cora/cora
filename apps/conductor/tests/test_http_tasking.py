@@ -27,7 +27,7 @@ from conductor.claims import Claim, Scope
 from conductor.conduct import conduct
 from conductor.outcomes import Broke, Declined, Done, HandedOff, Outcome, Refused, Skipped
 from conductor.procedure import Procedure, Step
-from conductor.seams import APPLIED_SETUP, Citation, Ran, Tasking
+from conductor.seams import APPLIED_SETUP, Cancellation, Citation, Ran, Tasking
 from tests._fakes import RecordingControl, RecordingRunning, repertoire_of
 
 if TYPE_CHECKING:
@@ -980,3 +980,94 @@ def test_a_setup_read_back_that_is_not_the_one_locked_in_makes_the_assignment_un
 
     with pytest.raises(UnwalkableAssignmentError, match="locked in setup"):
         keeper.take("19-bm", frozenset({"process"}), wait=0.0)
+
+
+def _parked_execution(**acquire: object) -> Reply:
+    """A parked execution whose second step handed its work off, with changes to that step."""
+    step: dict[str, Any] = {
+        "procedure_step_id": ACQUIRE_STEP_ID,
+        "step_id": WALKED_ACQUIRE_STEP_ID,
+        "describes": "a step",
+        "outcome": "HandedOff",
+        "engine_reference": "iri|a-resource|1234.pbs",
+        "engine_state": "Running",
+        "cancel_requested": True,
+    }
+    step.update(acquire)
+    return Reply(
+        200,
+        {
+            "execution_id": EXECUTION_ID,
+            "procedure_id": PROCEDURE_ID,
+            "beamline": "19-bm",
+            "status": "Parked",
+            "steps": [
+                {
+                    "procedure_step_id": SET_STEP_ID,
+                    "step_id": WALKED_SET_STEP_ID,
+                    "describes": "a step",
+                    "outcome": "Done",
+                    "engine_reference": None,
+                    "engine_state": None,
+                    "cancel_requested": False,
+                },
+                step,
+            ],
+        },
+    )
+
+
+def _asking_to_stop(execution: Reply) -> tuple[FakeHttp, HttpTasking]:
+    return _keeper(
+        **{
+            "/executions": _listing(_dispatch()),
+            f"/executions/{EXECUTION_ID}": execution,
+            f"/procedures/{PROCEDURE_ID}": _procedure(_a_set(), _a_run()),
+            f"/operations/{OPERATION_ID}": _operation("process"),
+        }
+    )
+
+
+def test_a_request_to_stop_parked_work_names_the_step_its_routine_and_its_reference() -> None:
+    http, keeper = _asking_to_stop(_parked_execution())
+
+    found = keeper.cancellations("19-bm")
+
+    assert found == [
+        Cancellation(
+            execution_id=EXECUTION_ID,
+            step_id=WALKED_ACQUIRE_STEP_ID,
+            routine="process",
+            reference="iri|a-resource|1234.pbs",
+        )
+    ]
+    listing = http.asked("/executions")[0].params
+    assert listing is not None
+    assert (listing["beamline"], listing["status"]) == ("19-bm", "Parked")
+    assert "wait" not in listing
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"cancel_requested": False},
+        {"engine_state": "Completed"},
+        {"engine_state": "Aborted"},
+        {"engine_state": "Failed"},
+        {"engine_reference": None},
+    ],
+)
+def test_parked_work_nobody_asked_about_or_already_ended_is_not_asked_to_stop(
+    changes: dict[str, object],
+) -> None:
+    http, keeper = _asking_to_stop(_parked_execution(**changes))
+
+    assert keeper.cancellations("19-bm") == []
+    assert http.asked(f"/procedures/{PROCEDURE_ID}") == []
+
+
+def test_a_beamline_with_nothing_parked_costs_one_read() -> None:
+    http, keeper = _keeper(**{"/executions": _listing()})
+
+    assert keeper.cancellations("19-bm") == []
+    assert [request.path for request in http.sent] == ["/executions"]

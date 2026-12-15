@@ -72,6 +72,10 @@ class ExecutionStepResponse(BaseModel):
         description="The setup and revision dispatch pinned this step to, or null where "
         "the step took no setup or the execution predates pinning."
     )
+    cancel_requested: bool = Field(
+        description="Whether somebody asked for the work this step handed off to be "
+        "stopped. A request, not an outcome: the engine state says whether it took."
+    )
 
 
 class GetExecutionResponse(BaseModel):
@@ -131,6 +135,7 @@ async def get_execution(
                 engine_reference=step.engine_reference,
                 engine_state=step.engine_state,
                 cause=step.cause,
+                cancel_requested=step.cancel_requested,
                 setup=(
                     PinnedSetupResponse(setup_id=step.setup.setup_id, revision=step.setup.revision)
                     if step.setup is not None

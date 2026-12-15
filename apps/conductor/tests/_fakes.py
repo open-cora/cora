@@ -18,7 +18,7 @@ from conductor.seams import Citation, Ran, RoutineNotRunHereError, WorkHandedOff
 
 if TYPE_CHECKING:
     from conductor.outcomes import Outcome
-    from conductor.seams import Assignment, Running
+    from conductor.seams import Assignment, Cancellation, Running
 
 Asked = tuple[str, Mapping[str, object], "Citation | None"]
 """One request an engine received: the routine, its parameters, the keeper's ids.
@@ -211,6 +211,13 @@ class CollectingTasking:
     reported: list[Reported] = field(default_factory=list[Reported])
     finished: list[str] = field(default_factory=list[str])
     parked: list[str] = field(default_factory=list[str])
+    cancels: list[Cancellation] = field(default_factory=list["Cancellation"])
+    """The requests to stop work this record holds, answered whole on every read."""
+    cancels_read: list[str] = field(default_factory=list[str])
+
+    def cancellations(self, beamline: str) -> list[Cancellation]:
+        self.cancels_read.append(beamline)
+        return list(self.cancels)
 
     def take(self, beamline: str, runs: frozenset[str], wait: float) -> Assignment | None:
         self.asked.append((beamline, runs, wait))

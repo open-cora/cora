@@ -18,6 +18,7 @@ from typing import assert_never
 from uuid import UUID
 
 from keeper.execution.aggregates.execution.events import (
+    ExecutionCancellationRequested,
     ExecutionClaimed,
     ExecutionDispatched,
     ExecutionEnded,
@@ -141,6 +142,19 @@ def _parked(state: Execution) -> Execution:
     """
     status = ExecutionStatus.READY if _waits_on_nothing(state) else ExecutionStatus.PARKED
     return replace(state, status=status)
+
+
+def _cancel_requested(state: Execution, step_id: UUID) -> Execution:
+    """Return the execution with one step marked as asked to stop, and its status untouched.
+
+    Not through the outcome helper, which moves the status to running: a
+    request changes nothing about where the walk is, and the execution
+    stays parked until whatever watches the work reports how it ended.
+    """
+    steps = tuple(
+        replace(step, cancel_requested=True) if step.id == step_id else step for step in state.steps
+    )
+    return replace(state, steps=steps)
 
 
 def _with_setups(state: Execution, pins: tuple[SetupPin, ...]) -> Execution:
@@ -298,6 +312,10 @@ def evolve(state: Execution | None, event: ExecutionEvent) -> Execution:
             )
         case ExecutionParked():
             return _parked(require_state(state, "ExecutionParked"))
+        case ExecutionCancellationRequested(step_id=step_id):
+            return _cancel_requested(
+                require_state(state, "ExecutionCancellationRequested"), step_id
+            )
         case ExecutionEnded():
             return replace(require_state(state, "ExecutionEnded"), status=ExecutionStatus.ENDED)
         case _:

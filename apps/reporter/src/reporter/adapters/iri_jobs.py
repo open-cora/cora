@@ -40,6 +40,16 @@ worth submitting again from one that broke.
 The same judgement exists on the driving side, in the engine that
 submits these, and the development tree compares the words both read.
 
+## Why a cancelled job is aborted rather than failed
+
+Somebody stopped it. The driving side cancels a job when the record holds
+a request to stop it, and a scheduler cancels one when a person asks it
+to, and in neither case did the program break. So a cancelled job is
+reported aborted, the word an engine uses for a run stopped on request,
+with what the facility said as its detail. An execution waiting on it
+reads ready either way and the walk taken back closes the same way, so
+the word changes what a reader of the record learns and nothing else.
+
 ## What it takes
 
 A callable from a resource and a job to the facility's job document,
@@ -100,7 +110,9 @@ class IriJobs:
         code = _exit_code(status.get("exit_code"))
         if state == JOB_COMPLETED and code in (0, None):
             return Ending("Completed")
-        if state in (JOB_COMPLETED, JOB_FAILED, JOB_CANCELED):
+        if state == JOB_CANCELED:
+            return Ending("Aborted", _why(state, code, str(status.get("message") or "")))
+        if state in (JOB_COMPLETED, JOB_FAILED):
             why = _why(state, code, str(status.get("message") or ""))
             if code in (UNFINISHED_EXIT, WALLTIME_EXIT):
                 return Ending(

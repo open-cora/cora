@@ -27,11 +27,17 @@ step accounts for, which is why an execution can sit at `Dispatched`
 with nothing wrong and at `Claimed` with everything wrong, and why
 `ExecutionEnded` says its own absence is the load-bearing part.
 
-## Sixteen events, and what the groups are
+`ExecutionCancellationRequested` sits beside the three without being one
+of them. It names a step, the one a parked execution waits on, and a
+driver never sends it: somebody asked for that step's work to be stopped,
+and the driver is what acts on the asking.
+
+## Seventeen events, and what the groups are
 
 Counting them is the first thing a reader wants and the hardest thing to
 get from a scroll, so: a genesis and the setups it pinned, a claim, five
-step outcomes, six engine reports, a parking and an ending.
+step outcomes, six engine reports, a parking, a request to cancel and an
+ending.
 
     ExecutionDispatched        this system handed a procedure out
     ExecutionSetupsPinned      and the setup revision each step runs with
@@ -52,7 +58,22 @@ step outcomes, six engine reports, a parking and an ending.
 
     ExecutionParked            the driver stopped at work still running
                                elsewhere, and will take it back
+    ExecutionCancellationRequested
+                               somebody asked for that work to be stopped
     ExecutionEnded             a close was reported
+
+## Why a request to cancel is not spelled as a step event
+
+It names a step, and it is still not `ExecutionStep` anything. Every
+event spelled that way is an account of how a step went, by the driver
+or by an engine, and the projections count each of them as one. A
+request is neither: it says what somebody wanted, and how the step went
+is still reported the way it always was, by whatever watches the work,
+which ends it as aborted once the service has stopped it.
+
+Nothing records that the request was passed on. Whether the service
+accepted it can be read back from the service, and the engine report
+that follows is where the record learns the outcome.
 
 Where a section below counts outcome classes, it means the middle group,
 never a count of this module.
@@ -352,6 +373,28 @@ class ExecutionParked:
 
 
 @dataclass(frozen=True)
+class ExecutionCancellationRequested:
+    """Somebody asked for the work a parked execution's step handed off to be stopped.
+
+    `step_id` is the step, which the decider requires to be the one the
+    execution is parked at, handed off and not yet ended by its engine.
+    It is carried rather than read off the stream for the reason a
+    caller names it: an execution taken back and parked again later
+    waits on a different step, and a request meant for the first must
+    not land on the second. An id and not an index, as an engine report
+    names its step, because whoever asks has read the step off the
+    record and holds its id.
+
+    Who asked is on the envelope, as the principal that issued the
+    command, so no field repeats it.
+    """
+
+    execution_id: UUID
+    step_id: UUID
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
 class ExecutionEnded:
     """The execution is over, and nothing further will be reported under it.
 
@@ -468,6 +511,7 @@ ExecutionEvent = (
     | ExecutionStepEngineAborted
     | ExecutionStepEngineFailed
     | ExecutionParked
+    | ExecutionCancellationRequested
     | ExecutionEnded
 )
 """Every event that can appear on an Execution stream.
@@ -590,6 +634,12 @@ def to_payload(event: ExecutionEvent) -> dict[str, Any]:
         case ExecutionParked():
             return {
                 "execution_id": str(event.execution_id),
+                "occurred_at": event.occurred_at.isoformat(),
+            }
+        case ExecutionCancellationRequested():
+            return {
+                "execution_id": str(event.execution_id),
+                "step_id": str(event.step_id),
                 "occurred_at": event.occurred_at.isoformat(),
             }
         case ExecutionEnded():
@@ -795,6 +845,16 @@ def from_stored(stored: StoredEvent) -> ExecutionEvent:
                 ),
                 extra=(ValueError,),
             )
+        case "ExecutionCancellationRequested":
+            return deserialize_or_raise(
+                "ExecutionCancellationRequested",
+                lambda: ExecutionCancellationRequested(
+                    execution_id=UUID(payload["execution_id"]),
+                    step_id=UUID(payload["step_id"]),
+                    occurred_at=datetime.fromisoformat(payload["occurred_at"]),
+                ),
+                extra=(ValueError,),
+            )
         case "ExecutionEnded":
             return deserialize_or_raise(
                 "ExecutionEnded",
@@ -810,6 +870,7 @@ def from_stored(stored: StoredEvent) -> ExecutionEvent:
 
 
 __all__ = [
+    "ExecutionCancellationRequested",
     "ExecutionClaimed",
     "ExecutionDispatched",
     "ExecutionEnded",

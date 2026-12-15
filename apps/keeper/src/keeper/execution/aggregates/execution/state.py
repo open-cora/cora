@@ -530,6 +530,26 @@ class ExecutionCannotBeParkedError(Exception):
         self.last = last
 
 
+class ExecutionStepCannotBeCancelledError(Exception):
+    """A request to cancel named a step whose work is not there to stop.
+
+    One class for every reason, because each says the same thing to a
+    caller: nothing is waiting on this step's work, or a request for it
+    already stands. The message says which: the execution is not parked,
+    the step named is not the one it is parked at, its engine has already
+    ended the work, or a cancel was asked for already.
+
+    Refused twice rather than taken twice, because a second request adds
+    nothing a driver acts on and would read as a second person asking.
+    """
+
+    def __init__(self, execution_id: UUID, step_id: UUID, why: str) -> None:
+        super().__init__(f"Execution {execution_id} cannot cancel step {step_id}: {why}")
+        self.execution_id = execution_id
+        self.step_id = step_id
+        self.why = why
+
+
 class ExecutionStepOutOfRangeError(Exception):
     """A step was reported at an index the execution's step list does not have.
 
@@ -828,6 +848,11 @@ class ExecutionStep:
     asked to do rather than how it went. It comes off the genesis with
     `describes` and never changes. See `DispatchedStep`.
 
+    `cancel_requested` says somebody asked for the work this step handed
+    off to be stopped. It is not an outcome and not an engine state: the
+    work goes on being whatever its engine last said until whatever
+    watches it reports how it ended, aborted when the request took.
+
     `setup` says what values it was asked to do it with, for a run of an
     operation that takes a setup: the setup its `config` named and the
     revision dispatch pinned. None for every other step, and for every step
@@ -843,6 +868,7 @@ class ExecutionStep:
     engine_state: EngineState | None = None
     cause: str | None = None
     setup: PinnedSetup | None = None
+    cancel_requested: bool = False
 
     @property
     def is_reported(self) -> bool:
