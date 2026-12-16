@@ -97,6 +97,9 @@ PURSUIT_SCOPE_MAX_LENGTH = 200
 PURSUIT_PLACE_MAX_LENGTH = 100
 """How long the name of one authorized place may be."""
 
+PURSUIT_APPROVER_MAX_LENGTH = 256
+"""How long either half of an approver may be: the identity system, or the id in it."""
+
 PURSUIT_MAX_PLACES = 32
 """How many places one pursuit may name, and separately how many compute places.
 
@@ -501,6 +504,77 @@ class PursuitCannotBeResumedError(Exception):
         self.status = status
 
 
+class InvalidPursuitApproverError(ValueError):
+    """An approver named no system or no id in it, or one too long, unprintable or not opaque."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"Pursuit approver is invalid: {reason}")
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Approver:
+    """The person a relay says approved a pursuit, as the relay knows them.
+
+    Two halves, because an id names nobody without the system that issued
+    it. `issuer` is that system and `subject` is the person's id inside
+    it: a chat workspace and a member id, a sign-on service and the
+    subject it issues, whatever the relay authenticates people with.
+    Neither is interpreted here, so a new kind of relay needs no change to
+    this record, only a name for its identity system.
+
+    An opaque id, never what a person is called or how they are reached.
+    The record is append-only, and the conventions allow an event to carry
+    a person's id and nothing else about them. A half holding an `@` or a
+    space is refused for that reason: those are the shapes of an address
+    and of a name, the two things a relay is likeliest to send by habit.
+
+    A claim, not a verified identity. This system never sees the person,
+    only the relay that heard them, and it records that the relay vouched.
+    Trust in the person is trust in the relay, which is why only a relay's
+    principal may name one.
+
+    Both halves are trimmed, and refused when empty, longer than
+    `PURSUIT_APPROVER_MAX_LENGTH` or holding a control character, so the
+    record never holds an id that prints as something else.
+    """
+
+    issuer: str
+    subject: str
+
+    def __post_init__(self) -> None:
+        for half in ("issuer", "subject"):
+            value = str(getattr(self, half)).strip()
+            if not value:
+                raise InvalidPursuitApproverError(f"the {half} is empty")
+            if len(value) > PURSUIT_APPROVER_MAX_LENGTH:
+                raise InvalidPursuitApproverError(
+                    f"the {half} is longer than {PURSUIT_APPROVER_MAX_LENGTH} characters"
+                )
+            if any(not character.isprintable() for character in value):
+                raise InvalidPursuitApproverError(f"the {half} holds a control character")
+            if "@" in value or any(character.isspace() for character in value):
+                raise InvalidPursuitApproverError(
+                    f"the {half} is not an opaque id: it holds an @ or a space"
+                )
+            object.__setattr__(self, half, value)
+
+
+class PursuitExceedsCeilingError(Exception):
+    """A pursuit started on a relay's word asked for more than this deployment allows.
+
+    Refused rather than trimmed to fit, because a budget is something a
+    person approved, and a smaller one would be a pursuit nobody approved.
+    A pursuit wider than the ceiling is started by somebody holding the
+    beamline's own authority, which is the person a relay cannot stand in
+    for.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"Pursuit exceeds what a relay may start: {reason}")
+        self.reason = reason
+
+
 class PursuitCannotBeWithdrawnError(Exception):
     """A withdrawal arrived on a pursuit that had already stopped.
 
@@ -556,6 +630,11 @@ class Pursuit:
     and on any other way of stopping. There is one other way at present and
     it is not modelled here yet.
 
+    `approver` is the person a relay said approved this pursuit, and is None
+    on one started by a principal acting on its own authority. `actor_id`
+    is then the relay, so the record holds both: who wrote the
+    authorization and whose yes it carried.
+
     `holding_index` is the number of the round whose close put the pursuit
     on hold, and is None unless it is held. The fold sets it from the
     closing event, because which round that was cannot be read off the
@@ -577,6 +656,7 @@ class Pursuit:
     charged: Mapping[BudgetDimension, int] = field(default_factory=dict[BudgetDimension, int])
     stopped_by: UUID | None = None
     holding_index: int | None = None
+    approver: Approver | None = None
 
     @property
     def is_running(self) -> bool:
@@ -760,14 +840,17 @@ def validate_scopes(scopes: tuple[str, ...]) -> tuple[str, ...]:
 
 
 __all__ = [
+    "PURSUIT_APPROVER_MAX_LENGTH",
     "PURSUIT_BEAMLINE_MAX_LENGTH",
     "PURSUIT_GOAL_MAX_LENGTH",
     "PURSUIT_MAX_PLACES",
     "PURSUIT_MAX_SCOPES",
     "PURSUIT_PLACE_MAX_LENGTH",
     "PURSUIT_SCOPE_MAX_LENGTH",
+    "Approver",
     "Budget",
     "BudgetDimension",
+    "InvalidPursuitApproverError",
     "InvalidPursuitBeamlineError",
     "InvalidPursuitBudgetError",
     "InvalidPursuitChargeError",
@@ -779,6 +862,7 @@ __all__ = [
     "PursuitBeamline",
     "PursuitCannotBeResumedError",
     "PursuitCannotBeWithdrawnError",
+    "PursuitExceedsCeilingError",
     "PursuitGoal",
     "PursuitNotFoundError",
     "PursuitRound",

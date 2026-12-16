@@ -19,8 +19,7 @@ from keeper.pursuit.aggregates.pursuit import (
     PursuitAlreadyExistsError,
     PursuitPlacesAuthorized,
     PursuitStarted,
-    validate_places,
-    validate_scopes,
+    genesis,
 )
 from keeper.pursuit.features.start_pursuit.command import StartPursuit
 
@@ -65,29 +64,17 @@ def decide(
     """
     if state is not None:
         raise PursuitAlreadyExistsError(state.id)
-    places = validate_places(command.places, kind="places")
-    compute_places = validate_places(command.compute_places, kind="compute places")
-    events: list[PursuitStarted | PursuitPlacesAuthorized] = [
-        PursuitStarted(
-            pursuit_id=new_id,
-            actor_id=actor_id,
-            goal=command.goal.value,
-            beamline=command.beamline.value,
-            scopes=validate_scopes(command.scopes),
-            budget={dimension.value: limit for dimension, limit in command.budget.limits.items()},
-            occurred_at=now,
-        )
-    ]
-    if places or compute_places:
-        events.append(
-            PursuitPlacesAuthorized(
-                pursuit_id=new_id,
-                places=places,
-                compute_places=compute_places,
-                occurred_at=now,
-            )
-        )
-    return events
+    return genesis(
+        pursuit_id=new_id,
+        actor_id=actor_id,
+        goal=command.goal,
+        beamline=command.beamline,
+        scopes=command.scopes,
+        budget=command.budget,
+        places=command.places,
+        compute_places=command.compute_places,
+        occurred_at=now,
+    )
 
 
 __all__ = ["decide"]

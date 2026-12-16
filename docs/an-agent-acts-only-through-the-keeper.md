@@ -138,6 +138,20 @@ writer: it runs outside the agent's account, sees which person typed each
 message, and could hold a token of its own to record the grant on the
 pursuit.
 
+That is what the keeper now offers, and not to the chat bridge alone. Any
+front end that authenticates people itself is a relay: it holds a principal
+of its own, separate from the agent's, and starts a pursuit on a person's
+word, naming them as an identity system and an id inside it. The keeper
+records that the relay vouched for that person rather than claiming to have
+checked who they are, and it refuses an approver shaped like a name or an
+address, because the record cannot forget one. A relay may withdraw what it
+may start, both only at its own beamline, and nothing else.
+
+How far a relay may go is the deployment's to say, as a ceiling per budget
+dimension. A pursuit has to bound every dimension the ceiling names, each at
+or under it, and one beyond it is refused rather than trimmed. A deployment
+that sets no ceiling refuses every relayed pursuit.
+
 A grant given once also fixes speed. "These tiles, this mosaic, up to this
 many nodes" lets the agent propose and adopt inside it without asking again,
 and a person is asked again only past it. The keeper already lets the agent
@@ -231,5 +245,9 @@ a beamline goes around the keeper again, so each step stays in seconds.
 1. The facility issues the agent an account; until then, whether a sandbox in
    the shared account stands in.
 2. Whether the conductor at 19-BM may write the detector distance.
-3. How wide a standing grant may be before a person is asked.
-4. Whether the chat bridge holds a token to record approvals.
+3. How wide a standing grant may be before a person is asked. The keeper
+   holds the answer as a per-deployment ceiling; the values for 19-BM are
+   still to be chosen.
+
+The chat bridge holding a token to record approvals is settled: it holds a
+relay's, as any front end people approve through would.

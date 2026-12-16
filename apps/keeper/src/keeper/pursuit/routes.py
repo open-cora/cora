@@ -4,7 +4,7 @@ The handler raises typed errors and knows nothing about HTTP. The
 translation lives here, in one place, so the same handler can serve the
 MCP surface where those numbers mean nothing.
 
-Four shapes:
+Five shapes:
 
     400  InvalidPursuitGoalError
          InvalidPursuitBeamlineError
@@ -16,6 +16,10 @@ Four shapes:
              were too many of one kind
          InvalidPursuitBudgetError
              it bounded nothing, or a limit was not positive
+         InvalidPursuitApproverError
+             a relayed pursuit's approver named no identity system or no
+             id in it, or one too long, holding a control character, or
+             shaped like an address or a name
          InvalidPursuitChargeError
              the amount was not positive, the dimension is one this
              system counts for itself, or the pursuit was never bounded
@@ -30,6 +34,12 @@ Four shapes:
              from 401, where we do not know who is asking. Registered in
              `keeper.api.exception_handlers` rather than here: the class
              is shared by every context, so one mapping serves them all
+         PursuitExceedsCeilingError
+             a relay asked for a pursuit wider than this deployment lets a
+             relay start, or the deployment set no ceiling. Forbidden
+             rather than malformed: the same request from a principal on
+             the beamline's own authority, through the ordinary start, is
+             one this system takes
 
     404  PursuitNotFoundError
              the id names no pursuit this system has a record of
@@ -73,6 +83,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from keeper.pursuit.aggregates.pursuit import (
+    InvalidPursuitApproverError,
     InvalidPursuitBeamlineError,
     InvalidPursuitBudgetError,
     InvalidPursuitChargeError,
@@ -82,6 +93,7 @@ from keeper.pursuit.aggregates.pursuit import (
     PursuitAlreadyExistsError,
     PursuitCannotBeResumedError,
     PursuitCannotBeWithdrawnError,
+    PursuitExceedsCeilingError,
     PursuitNotFoundError,
     PursuitRoundCannotBeClosedError,
     PursuitRoundCannotBeOpenedError,
@@ -92,6 +104,7 @@ from keeper.pursuit.features import (
     get_pursuit,
     list_pursuits,
     open_pursuit_round,
+    relay_pursuit,
     resume_pursuit,
     start_pursuit,
     withdraw_pursuit,
@@ -102,6 +115,12 @@ async def _handle_bad_request(request: Request, exc: Exception) -> JSONResponse:
     """The caller sent something this context can see is wrong."""
     _ = request
     return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content={"detail": str(exc)})
+
+
+async def _handle_forbidden(request: Request, exc: Exception) -> JSONResponse:
+    """The caller is known and the request is beyond what it may stand in for."""
+    _ = request
+    return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": str(exc)})
 
 
 async def _handle_not_found(request: Request, exc: Exception) -> JSONResponse:
@@ -119,6 +138,7 @@ async def _handle_conflict(request: Request, exc: Exception) -> JSONResponse:
 def register_pursuit_routes(app: FastAPI) -> None:
     """Include every Pursuit router and register its exception handlers."""
     app.include_router(start_pursuit.router)
+    app.include_router(relay_pursuit.router)
     app.include_router(open_pursuit_round.router)
     app.include_router(close_pursuit_round.router)
     app.include_router(charge_pursuit.router)
@@ -134,8 +154,10 @@ def register_pursuit_routes(app: FastAPI) -> None:
         InvalidPursuitPlacesError,
         InvalidPursuitBudgetError,
         InvalidPursuitChargeError,
+        InvalidPursuitApproverError,
     ):
         app.add_exception_handler(bad_request_cls, _handle_bad_request)
+    app.add_exception_handler(PursuitExceedsCeilingError, _handle_forbidden)
     app.add_exception_handler(PursuitNotFoundError, _handle_not_found)
     for conflict_cls in (
         PursuitAlreadyExistsError,

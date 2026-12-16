@@ -22,6 +22,7 @@ from keeper.pursuit.aggregates.pursuit.events import (
     PursuitCharged,
     PursuitEvent,
     PursuitPlacesAuthorized,
+    PursuitRelayed,
     PursuitResumed,
     PursuitRoundClosed,
     PursuitRoundOpened,
@@ -29,6 +30,7 @@ from keeper.pursuit.aggregates.pursuit.events import (
     PursuitWithdrawn,
 )
 from keeper.pursuit.aggregates.pursuit.state import (
+    Approver,
     Budget,
     BudgetDimension,
     InvalidPursuitChargeError,
@@ -122,6 +124,11 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
                 require_state(state, "PursuitPlacesAuthorized"),
                 places=validate_places(places, kind="places"),
                 compute_places=validate_places(compute_places, kind="compute places"),
+            )
+        case PursuitRelayed(issuer=issuer, subject=subject):
+            return replace(
+                require_state(state, "PursuitRelayed"),
+                approver=Approver(issuer=issuer, subject=subject),
             )
         case PursuitRoundOpened(
             round_index=round_index, execution_id=execution_id, inquiry_id=inquiry_id

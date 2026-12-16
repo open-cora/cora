@@ -1,4 +1,12 @@
-"""Withdraw the pursuit: authorize, load, decide, append at the version folded.
+"""Withdraw the pursuit: load, authorize at its beamline, decide, append.
+
+The beamline a pursuit belongs to is written on the pursuit, so the
+handler reads it before it authorizes, and asks about the beamline it
+read. Fenced because a relay may withdraw what it may start, and a relay
+stands at one beamline: without the fence, the principal that speaks for
+one beamline's people could stop another beamline's work.
+`tests/architecture/test_beamline_commands_are_scoped.py` names this
+slice, so the beamline cannot quietly drop out of the authorization.
 
 The version is the whole of what keeps two people stopping one pursuit
 from writing two accounts of who stopped it. Both fold the same running
@@ -72,10 +80,15 @@ def bind(deps: Kernel) -> Handler:
         causation_id: UUID | None = None,
         surface_id: UUID = NIL_SENTINEL_ID,
     ) -> None:
+        pursuit, version = await load_pursuit_with_version(deps.event_store, command.pursuit_id)
+        if pursuit is None:
+            raise PursuitNotFoundError(command.pursuit_id)
+
         decision = await deps.authz.authorize(
             principal_id=principal_id,
             command_name=_COMMAND_NAME,
             surface_id=surface_id,
+            beamline=pursuit.beamline.value,
         )
         if isinstance(decision, Deny):
             _log.info(
@@ -87,10 +100,6 @@ def bind(deps: Kernel) -> Handler:
                 reason=decision.reason,
             )
             raise UnauthorizedError(decision.reason)
-
-        pursuit, version = await load_pursuit_with_version(deps.event_store, command.pursuit_id)
-        if pursuit is None:
-            raise PursuitNotFoundError(command.pursuit_id)
 
         events = decide(pursuit, command, actor_id=principal_id, now=deps.clock.now())
 

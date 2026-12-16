@@ -52,6 +52,7 @@ EXPECTED_OPENAPI_PATHS = frozenset(
         "/devices/{device_id}/recover",
         "/devices/{device_id}/retire",
         "/pursuits",
+        "/pursuits/relayed",
         "/pursuits/{pursuit_id}",
         "/pursuits/{pursuit_id}/withdraw",
         "/pursuits/{pursuit_id}/rounds",

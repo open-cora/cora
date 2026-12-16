@@ -227,6 +227,12 @@ fi
 if [ -n "${AUTHZ_POLICY_ID+set}" ]; then
   SETTINGS="${SETTINGS} AUTHZ_POLICY_ID='${AUTHZ_POLICY_ID}'"
 fi
+# Forwarded the same way and for the same three states. Empty here fails
+# closed rather than open: a keeper with no ceiling refuses every pursuit a
+# relay asks for. The value is JSON, so it must hold no single quote.
+if [ -n "${RELAYED_PURSUIT_CEILING+set}" ]; then
+  SETTINGS="${SETTINGS} RELAYED_PURSUIT_CEILING='${RELAYED_PURSUIT_CEILING}'"
+fi
 
 echo "Install"
 # Fed on stdin rather than passed as an argument, because the command has to

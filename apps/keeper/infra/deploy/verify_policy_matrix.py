@@ -161,6 +161,16 @@ CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
             "RecordDatasetFinding",
         )
     ]
+    + [
+        (subject, command)
+        for subject in matrix.RELAYS
+        for command in (
+            "ListPursuits",
+            "GetPursuit",
+            "RelayPursuit",
+            "WithdrawPursuit",
+        )
+    ]
 )
 """What each deployed client can call, read from the clients' own sources.
 
@@ -171,7 +181,8 @@ descriptors that live outside this project.
 
 An agent's row is what it is meant to call rather than what its source
 does, because its source is not in this tree and it has not yet called the
-keeper under its own principal.
+keeper under its own principal. A relay's row is the same kind of promise,
+for the same reason.
 """
 
 EXPECTED_DENIALS: frozenset[tuple[str, str, str | None]] = frozenset(
@@ -197,6 +208,9 @@ def _beamline_for(subject: str, command: str) -> str | None:
     if subject in matrix.AGENTS:
         beamline = matrix.AGENT_BEAMLINES[matrix.AGENTS.index(subject)]
         return beamline if command in matrix.AGENT_FENCED else None
+    if subject in matrix.RELAYS:
+        beamline = matrix.RELAY_BEAMLINES[matrix.RELAYS.index(subject)]
+        return beamline if command in matrix.RELAY_FENCED else None
     return subject if command in matrix.FENCED else None
 
 

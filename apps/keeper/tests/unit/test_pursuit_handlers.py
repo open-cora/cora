@@ -162,13 +162,18 @@ class _MovableClock:
         return self.at
 
 
-def _kernel(*, authz: object | None = None, clock: object | None = None) -> Kernel:
+def _kernel(
+    *,
+    authz: object | None = None,
+    clock: object | None = None,
+    event_store: object | None = None,
+) -> Kernel:
     return make_inmemory_kernel(
         settings=Settings(environment="test"),
         clock=clock or _FixedClock(),  # pyright: ignore[reportArgumentType]
         id_generator=_Uuid4IdGenerator(),
         authz=authz or AllowAllAuthorize(),  # pyright: ignore[reportArgumentType]
-        event_store=InMemoryEventStore(),
+        event_store=event_store or InMemoryEventStore(),  # pyright: ignore[reportArgumentType]
     )
 
 
@@ -361,15 +366,35 @@ async def test_starting_asks_the_authorization_port_before_anything_else() -> No
     assert not deps.event_store.stream_ids(PURSUIT_STREAM_TYPE)
 
 
-async def test_withdrawing_asks_the_authorization_port_first() -> None:
+async def test_withdrawing_refused_by_the_authorization_port_appends_nothing() -> None:
     allowed = _kernel()
     pursuit_id = await _a_pursuit(allowed)
-    refused = _kernel(authz=_DenyAllAuthorize())
+    refused = _kernel(authz=_DenyAllAuthorize(), event_store=allowed.event_store)
 
     with pytest.raises(UnauthorizedError):
         await bind_withdraw(refused)(
             WithdrawPursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
         )
+
+    pursuit = await load_pursuit(allowed.event_store, pursuit_id)
+    assert pursuit is not None and pursuit.status is PursuitStatus.RUNNING
+
+
+async def test_withdrawing_is_authorized_against_the_beamline_the_pursuit_names() -> None:
+    """The command carries no beamline, so the handler reads it off the pursuit.
+
+    A handler that asked about nothing would let the principal one
+    beamline's people speak through stop another beamline's work.
+    """
+    authz = _RecordingAuthorize()
+    deps = _kernel(authz=authz)
+    pursuit_id = await _a_pursuit(deps)
+
+    await bind_withdraw(deps)(
+        WithdrawPursuit(pursuit_id=pursuit_id), principal_id=uuid4(), correlation_id=uuid4()
+    )
+
+    assert ("WithdrawPursuit", "2-bm") in authz.asked
 
 
 async def test_reading_asks_the_authorization_port_first() -> None:
