@@ -391,7 +391,9 @@ visibility = ["keeper.counsel"]
 # `Operation` was absent for the same reason and arrived with plans. Closing
 # a round on a plan loads each run's operation once and keeps the loaded ones
 # by id, and that mapping writes the type down. The door grew by exactly the
-# one name the consumer started naming.
+# one name the consumer started naming. Adopting a proposal under a pursuit
+# loads the same way, and the places rule both ask, in `keeper.pursuit.placing`,
+# names the type in its signature, so the door did not move for either.
 [[interfaces]]
 from = ["keeper.execution.aggregates"]
 expose = [
@@ -466,16 +468,19 @@ visibility = ["keeper.pursuit"]
 # honest was describing the half something counted.
 #
 # Five names across two of Counsel's slices, and each is the pure half of
-# one. Opening a round decides an inquiry; closing one on a proposal
-# decides the adoption. Both call the decider rather than the handler,
-# because a handler appends on its own and separate appends are not the
-# single one each of these slices exists to make.
+# one. Opening a round decides an inquiry; closing one on a proposal, and
+# adopting a proposal under a pursuit, decide the adoption. All three call
+# the decider rather than the handler, because a handler appends on its own
+# and separate appends are not the single one each of these slices exists
+# to make.
 #
 # Five stays five rather than collapsing behind a helper in Counsel. The
 # seam that was worth building sits in Execution, because two contexts
-# wanted the same composed run; nothing yet wants the same composed
-# adoption, and the rule of three in docs/reference/patterns.md is what
-# holds a shape where it is until something does.
+# wanted the same composed run. The composed adoption now has three
+# spellings, Counsel's own and the two here, which is the count the rule of
+# three in docs/reference/patterns.md names; they differ in where the bound
+# comes from and which streams ride beside, and drawing the shared part out
+# is a change of its own rather than a rider on the slice that made three.
 [[interfaces]]
 from = ["keeper.counsel"]
 expose = [

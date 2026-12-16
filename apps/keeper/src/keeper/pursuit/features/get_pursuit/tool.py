@@ -12,6 +12,9 @@ The rounds come with it for the reason the route gives, and the same
 argument applies twice over to an agent: an open round is a question
 already put, and one that cannot see it would ask again.
 
+The adoptions come with them, so an agent sees the work it already started
+under the pursuit as well as the work its rounds dispatched.
+
 So do `spent` and `exhausted_by`, read at the moment of the call. An agent
 deciding whether to put work forward inside a pursuit that has run out
 would otherwise learn it only from a refusal. `held_for` and
@@ -47,6 +50,13 @@ class PursuitRoundOutput(BaseModel):
     outcome: RoundOutcome | None = None
     proposal_id: UUID | None = None
     dispatched_id: UUID | None = None
+
+
+class PursuitAdoptionOutput(BaseModel):
+    """Work started on the pursuit's authority by a proposal adopted under it, not by a round."""
+
+    proposal_id: UUID
+    dispatched_id: UUID
 
 
 class ApproverOutput(BaseModel):
@@ -112,6 +122,13 @@ class GetPursuitOutput(BaseModel):
         default_factory=list[PursuitRoundOutput],
         description="Every round it has opened, in the order it opened them.",
     )
+    adoptions: list[PursuitAdoptionOutput] = Field(
+        default_factory=list[PursuitAdoptionOutput],
+        description=(
+            "Every proposal adopted under it outside a round, in the order adopted. "
+            "Each counts as an execution against its budget and none as a round."
+        ),
+    )
 
 
 def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
@@ -127,7 +144,9 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             "why it is waiting if it is held. "
             "Read this before proposing inside one, because these are the "
             "limits everything inside it is checked against: a plan naming a "
-            "place it does not list is refused when its round closes."
+            "place it does not list is refused when its round closes or when "
+            "it is adopted under the pursuit. Also lists the proposals already "
+            "adopted under it outside a round."
         ),
     )
     async def get_pursuit_tool(  # pyright: ignore[reportUnusedFunction]
@@ -177,5 +196,11 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
                     dispatched_id=turn.dispatched_id,
                 )
                 for turn in pursuit.rounds
+            ],
+            adoptions=[
+                PursuitAdoptionOutput(
+                    proposal_id=adoption.proposal_id, dispatched_id=adoption.dispatched_id
+                )
+                for adoption in pursuit.adoptions
             ],
         )

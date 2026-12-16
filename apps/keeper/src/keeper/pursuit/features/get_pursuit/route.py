@@ -22,6 +22,10 @@ such a driver must survive being restarted and being duplicated, neither
 of which it can do from memory. So the list is here rather than left to
 be inferred.
 
+The adoptions come beside them, because they are the rest of what the
+pursuit caused. A reader who saw only the rounds would count fewer
+executions than `spent` reports and could not tell which ones were missing.
+
 `spent` and `exhausted_by` are read at the moment of the request, and
 nothing else in the response is. A pursuit that has run out still reads
 Running, because running out is worked out rather than recorded, so
@@ -67,6 +71,13 @@ class PursuitRoundResponse(BaseModel):
     outcome: RoundOutcome | None = None
     proposal_id: UUID | None = None
     dispatched_id: UUID | None = None
+
+
+class PursuitAdoptionResponse(BaseModel):
+    """Work started on the pursuit's authority by a proposal adopted under it, not by a round."""
+
+    proposal_id: UUID
+    dispatched_id: UUID
 
 
 class ApproverResponse(BaseModel):
@@ -139,6 +150,13 @@ class PursuitResponse(BaseModel):
         default_factory=list[PursuitRoundResponse],
         description="Every round it has opened, in the order it opened them.",
     )
+    adoptions: list[PursuitAdoptionResponse] = Field(
+        default_factory=list[PursuitAdoptionResponse],
+        description=(
+            "Every proposal adopted under it outside a round, in the order adopted. "
+            "Each counts as an execution against its budget and none as a round."
+        ),
+    )
 
 
 def _get_handler(request: Request) -> Handler:
@@ -209,5 +227,11 @@ async def get_pursuit(
                 dispatched_id=turn.dispatched_id,
             )
             for turn in pursuit.rounds
+        ],
+        adoptions=[
+            PursuitAdoptionResponse(
+                proposal_id=adoption.proposal_id, dispatched_id=adoption.dispatched_id
+            )
+            for adoption in pursuit.adoptions
         ],
     )

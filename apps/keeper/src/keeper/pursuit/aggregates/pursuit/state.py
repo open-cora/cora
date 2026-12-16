@@ -271,12 +271,14 @@ class Budget:
     At least one is required: a loop with no limit at all is the thing this
     aggregate exists to make impossible.
 
-    Enforced in exactly one place, and a reader should not infer more than
-    that. Opening a round refuses when any bounded dimension has run out,
-    so what a budget limits is how many more times the loop may turn.
-    Nothing stops a round already open from closing, and nothing refuses a
-    charge that carries a dimension past its limit, because both of those
-    describe consumption that already happened.
+    Enforced in exactly two places, and a reader should not infer more than
+    that. Opening a round and adopting a proposal under the pursuit both
+    refuse when any bounded dimension has run out, so what a budget limits
+    is how many more times the loop may turn and how many more times work
+    may start on its authority outside one. Nothing stops a round already
+    open from closing, and nothing refuses a charge that carries a
+    dimension past its limit, because both of those describe consumption
+    that already happened.
     """
 
     limits: Mapping[BudgetDimension, int]
@@ -403,6 +405,34 @@ class PursuitRoundCannotBeClosedError(Exception):
         self.reason = reason
 
 
+class PursuitProposalCannotBeAdoptedError(Exception):
+    """A proposal was adopted under a pursuit that cannot authorize it.
+
+    Per verb rather than collapsed onto a shared transition error, which is
+    R6 in docs/reference/naming.md, and named for the proposal because the
+    adoption is what was refused, beside the two errors that refuse a round.
+
+    `reason` says which refusal it was, because they call for different
+    responses. A stopped pursuit is finished and a held one is waiting for
+    a person, exactly as for a round. An exhausted one needs a person to
+    decide whether to authorize more. A run naming a place the pursuit does
+    not authorize stays refused, because neither the proposal nor the
+    pursuit's places can change, and a run of an operation whose place use
+    nobody has declared goes through once somebody declares it.
+
+    A proposal no longer open is not refused here. That is Counsel's to
+    say about its own record, and it says it with its own error.
+    """
+
+    def __init__(self, pursuit_id: UUID, proposal_id: UUID, reason: str) -> None:
+        super().__init__(
+            f"Proposal {proposal_id} cannot be adopted under pursuit {pursuit_id}: {reason}"
+        )
+        self.pursuit_id = pursuit_id
+        self.proposal_id = proposal_id
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class PursuitRound:
     """One turn of the loop: what was observed, and what was asked about it.
@@ -438,6 +468,25 @@ class PursuitRound:
     def is_open(self) -> bool:
         """Whether this round is still waiting on an answer."""
         return self.outcome is None
+
+
+@dataclass(frozen=True, slots=True)
+class PursuitAdoption:
+    """Work a pursuit authorized directly, without a round asking for it.
+
+    A round adopts what a thinker answered; this is a proposal somebody
+    adopted on the pursuit's authority, which is how an agent that makes
+    its own proposals starts work inside what a person approved. The
+    proposal is the advice taken up and `dispatched_id` the execution it
+    became, the same two halves an advancing round carries.
+
+    No index. Nothing names an adoption after the fact the way closing
+    names a round, so there is no number for a later call to use, and the
+    order the tuple holds them in is the order they happened.
+    """
+
+    proposal_id: UUID
+    dispatched_id: UUID
 
 
 class PursuitStatus(StrEnum):
@@ -621,6 +670,11 @@ class Pursuit:
     is the retry guard, the counter behind two budget dimensions, and the
     audit trail of what this one authorization actually caused.
 
+    `adoptions` is the rest of that trail: work started on the pursuit's
+    authority by a proposal adopted under it rather than by a round. Each
+    is an execution against the budget and none is a round, because no
+    thinker was asked anything.
+
     `charged` holds only the four dimensions nothing here can measure. The
     other three are computed in `spent`, so a number appearing here for one
     of them would be counted twice, and the charge that would have written
@@ -653,6 +707,7 @@ class Pursuit:
     places: tuple[str, ...] = ()
     compute_places: tuple[str, ...] = ()
     rounds: tuple[PursuitRound, ...] = ()
+    adoptions: tuple[PursuitAdoption, ...] = ()
     charged: Mapping[BudgetDimension, int] = field(default_factory=dict[BudgetDimension, int])
     stopped_by: UUID | None = None
     holding_index: int | None = None
@@ -712,6 +767,7 @@ class Pursuit:
         The three groups the dimensions split into arrive here by three
         different routes and the method is the only place they meet.
         Rounds and executions are counted off this pursuit's own history,
+        executions from its advancing rounds and its adoptions together,
         wall seconds come from the clock the caller passed, and the two
         reported ones are read out of what somebody charged.
 
@@ -721,9 +777,8 @@ class Pursuit:
         """
         return {
             BudgetDimension.ROUNDS: len(self.rounds),
-            BudgetDimension.EXECUTIONS: sum(
-                1 for turn in self.rounds if turn.dispatched_id is not None
-            ),
+            BudgetDimension.EXECUTIONS: len(self.adoptions)
+            + sum(1 for turn in self.rounds if turn.dispatched_id is not None),
             BudgetDimension.WALL_SECONDS: max(0, int((now - self.started_at).total_seconds())),
             BudgetDimension.BEAM_SECONDS: self.charged.get(BudgetDimension.BEAM_SECONDS, 0),
             BudgetDimension.TOKENS: self.charged.get(BudgetDimension.TOKENS, 0),
@@ -858,6 +913,7 @@ __all__ = [
     "InvalidPursuitPlacesError",
     "InvalidPursuitScopesError",
     "Pursuit",
+    "PursuitAdoption",
     "PursuitAlreadyExistsError",
     "PursuitBeamline",
     "PursuitCannotBeResumedError",
@@ -865,6 +921,7 @@ __all__ = [
     "PursuitExceedsCeilingError",
     "PursuitGoal",
     "PursuitNotFoundError",
+    "PursuitProposalCannotBeAdoptedError",
     "PursuitRound",
     "PursuitRoundCannotBeClosedError",
     "PursuitRoundCannotBeOpenedError",

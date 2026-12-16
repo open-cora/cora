@@ -120,6 +120,7 @@ TOOLS_A_CLIENT_SHOULD_SEE = frozenset(
         "relay_pursuit",
         "open_pursuit_round",
         "close_pursuit_round",
+        "adopt_pursuit_proposal",
         "charge_pursuit",
         "resume_pursuit",
         "withdraw_pursuit",
@@ -1254,6 +1255,19 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
         _call(client, live, "resume_pursuit", pursuit_id=pursuit_id)
         after_resuming = _call(client, live, "get_pursuit", pursuit_id=pursuit_id)
 
+        # Work started on the pursuit's authority without a round, the way an
+        # agent adopts a proposal it made itself. The call names no beamline
+        # and no devices: both are the pursuit's.
+        own_run = _call(client, live, "make_proposal", operation_id=operation_id, parameters={})
+        adopted_under = _call(
+            client,
+            live,
+            "adopt_pursuit_proposal",
+            pursuit_id=pursuit_id,
+            proposal_id=own_run["proposal_id"],
+        )
+        after_adopting = _call(client, live, "get_pursuit", pursuit_id=pursuit_id)
+
         # The question somebody standing at a beamline asks: what is
         # authorized to dispatch work here.
         authorized_here = _call(client, live, "list_pursuits", beamline="2-bm", status="Running")
@@ -1502,6 +1516,12 @@ def test_a_client_can_dispatch_and_follow_an_execution_over_the_mcp_surface() ->
     )
     assert after_resuming["status"] == "Running"
     assert after_resuming["held_because"] is None
+    assert after_adopting["adoptions"] == [
+        {"proposal_id": own_run["proposal_id"], "dispatched_id": adopted_under["execution_id"]}
+    ], "an adoption under a pursuit is on the pursuit's record, citing the work it became"
+    assert (after_adopting["spent"]["Executions"], after_adopting["spent"]["Rounds"]) == (2, 2), (
+        "the adoption counts as an execution beside the advancing round's and opens no round"
+    )
     assert [item["pursuit_id"] for item in authorized_here["items"]] == [pursuit_id], (
         "narrowing by beamline and status is the question an operator asks, and "
         "the answer has to be the loops that may run there rather than all of them"

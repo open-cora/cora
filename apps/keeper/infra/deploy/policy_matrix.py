@@ -21,17 +21,19 @@ plus an administrator that runs nothing. Three bands:
     open writes  per role, no beamline
     fenced       per role, AT one named beamline
 
-Only ten commands are fenced, because only ten handlers pass a beamline to
-`authorize`. Six carry it on the command; cancelling a step, retiring a
-procedure, revising a setup and withdrawing a pursuit read it off the record
-first, because the beamline each belongs to is written there and nowhere else.
+Only eleven commands are fenced, because only eleven handlers pass a beamline
+to `authorize`. Six carry it on the command; cancelling a step, retiring a
+procedure, revising a setup, withdrawing a pursuit and adopting a proposal
+under one read it off the record first, because the beamline each belongs to
+is written there and nowhere else.
 The other write slices resolve a beamline by reading a sibling aggregate and
 authorize before that read, so a permission for them cannot say where yet.
 `tests/architecture/test_beamline_commands_are_scoped.py` names both kinds.
 Treating the fence as complete would be the dangerous misreading: it confines
 who may define a procedure, retire one, define or revise a setup, register a
-device, start, relay or withdraw a pursuit, adopt a proposal and cancel a
-step, and it does not confine who may dispatch an execution.
+device, start, relay or withdraw a pursuit, adopt a proposal, adopt one
+under a pursuit and cancel a step, and it does not confine who may dispatch
+an execution.
 
 ## Why retiring an operation is the administrator's
 
@@ -226,6 +228,7 @@ filter in `keeper.api.event_log`.
 
 FENCED: tuple[str, ...] = (
     "AdoptProposal",
+    "AdoptPursuitProposal",
     "RequestExecutionCancellation",
     "DefineProcedure",
     "DefineSetup",
@@ -235,15 +238,21 @@ FENCED: tuple[str, ...] = (
     "StartPursuit",
     "WithdrawPursuit",
 )
-"""Nine of the commands whose handler passes a beamline to `authorize`.
+"""Ten of the commands whose handler passes a beamline to `authorize`.
 
-`RequestExecutionCancellation`, `RetireProcedure`, `ReviseSetup` and
-`WithdrawPursuit` are the four whose command carries no beamline: each
-handler reads the record and asks about the beamline written on it. A
-grant here is the same either way, one per beamline at that beamline, so
-a beamline account may write its own setups and nobody else's.
+`AdoptPursuitProposal`, `RequestExecutionCancellation`, `RetireProcedure`,
+`ReviseSetup` and `WithdrawPursuit` are the five whose command carries no
+beamline: each handler reads the record and asks about the beamline written
+on it. A grant here is the same either way, one per beamline at that
+beamline, so a beamline account may write its own setups and nobody else's.
 
-The tenth, `RelayPursuit`, is not here, because no beamline account holds
+A beamline account holds adopting under a pursuit beside the bare adoption
+it already had, which adds nothing it could not do: it lets an operator
+start work on a pursuit's authority and against its budget, and it is what
+lets the agent beside that account hold the same command without holding
+more than the account does.
+
+The eleventh, `RelayPursuit`, is not here, because no beamline account holds
 it. Naming the person who approved a pursuit is a relay's alone.
 """
 
@@ -346,22 +355,28 @@ authors it. It starts, charges, resumes and withdraws no pursuit, for the
 turner's reason.
 """
 
-AGENT_FENCED: tuple[str, ...] = ("AdoptProposal", "RequestExecutionCancellation")
+AGENT_FENCED: tuple[str, ...] = ("AdoptPursuitProposal", "RequestExecutionCancellation")
 """What an agent issues only at its own beamline: starting work, and asking for it to stop.
 
-Adopting is the one act here that runs anything, so it is fenced. An agent
-adopts at the beamline it stands at and is refused at every other.
+Adopting is the one act here that runs anything, so it is fenced, and it is
+adopting under a pursuit rather than the bare adoption a beamline account
+holds. The pursuit is the one a person approved through a relay, and the
+keeper reads it: the work runs at its beamline over its devices, every run
+must stay inside its places and compute places, the pursuit must be running
+rather than held or stopped, and an adoption is refused once any budget
+dimension is spent and counts as one execution against it when it is not.
+The agent names neither a beamline nor a device, so it cannot widen either,
+and the fence refuses a pursuit at any beamline but the one it stands at.
 
 Cancelling is fenced beside it because it acts on work rather than
 advising about it, and it is granted without a person in the loop because
 all it can do is stop spending: the agent cancelled a hung job by hand
 when it had no other way, and through the keeper the same act is
 recorded with who asked.
-Whether it should adopt a particular plan without asking a person is not a
-permission, and nothing here enforces it. Adopting reads no pursuit, so an
-adoption is bounded by this grant and by the beamline alone; staying inside
-a pursuit a person approved is the agent's own instruction until adoption
-is tied to one.
+
+Whether it should adopt a particular plan inside the pursuit without asking
+a person again is not a permission, and nothing here enforces it. That is
+the agent's own instruction; what the keeper enforces is the pursuit.
 """
 
 RELAY_FENCED: tuple[str, ...] = ("RelayPursuit", "WithdrawPursuit")

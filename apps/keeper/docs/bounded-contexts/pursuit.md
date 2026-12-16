@@ -2,9 +2,9 @@
 
 Pursuit is the bounded context that answers one question: what has an actor authorized a machine to go and do on its own, and how far may it get.
 
-It holds one aggregate. A pursuit is a bounded, goal-oriented, autonomous loop: it observes an execution, asks what should run next, dispatches the answer and observes that in turn, toward one goal within one beamline, one set of scopes, the places it names and one budget, until the objective is met or a stopping condition is reached. Eight operations.
+It holds one aggregate. A pursuit is a bounded, goal-oriented, autonomous loop: it observes an execution, asks what should run next, dispatches the answer and observes that in turn, toward one goal within one beamline, one set of scopes, the places it names and one budget, until the objective is met or a stopping condition is reached. Ten operations.
 
-It is the newest context here, and the second whose subject is a permission rather than a thing. Authority holds the rulebook, which says which principals may call which commands and is general, standing and about the system. A pursuit is one actor's authorization of one goal, bounded and revocable and about a stretch of time. The rulebook says an agent may adopt proposals at all; a pursuit is why one particular adoption at one particular beamline is allowed to happen with nobody watching.
+It is the newest context here, and the second whose subject is a permission rather than a thing. Authority holds the rulebook, which says which principals may call which commands and is general, standing and about the system. A pursuit is one actor's authorization of one goal, bounded and revocable and about a stretch of time. The rulebook says an agent may adopt under a pursuit at all; a pursuit is why one particular adoption at one particular beamline is allowed to happen with nobody watching.
 
 ## What a Pursuit is
 
@@ -150,11 +150,11 @@ The seven split three ways, and the split decides what each costs to support rat
                                transfer service that moved it
 ```
 
-Rounds and executions are two numbers rather than one because a round that concluded without a proposal spent inference and no beamtime.
+Rounds and executions are two numbers rather than one because a round that concluded without a proposal spent inference and no beamtime. An adoption under the pursuit is the other way round: one execution and no round, because no thinker was asked anything.
 
 The reported four are the honest weak point. None is knowable here, so all four arrive from outside and are only as good as whoever sent them: a thinker that crashed before charging what it spent got it free, and nothing here can tell. **A pursuit is a governor, not an accounting system.** A charge against one of the other three is refused, at the decider and again at the fold, because a number this record computes for itself would otherwise be counted twice, which is the direction that quietly gives a loop more room than it was authorized.
 
-The budget is checked in exactly one place: opening a round refuses when any bounded dimension has run out. So what it limits is how many more times the loop may turn. Nothing stops a round already open from closing, and nothing refuses a charge that carries a dimension past its limit, because both of those describe consumption that already happened.
+The budget is checked in exactly two places: opening a round and [adopting a proposal under the pursuit](#adopting-a-proposal-under-a-pursuit) both refuse when any bounded dimension has run out. So what it limits is how many more times the loop may turn and how many more times work may start on its authority outside one. Nothing stops a round already open from closing, and nothing refuses a charge that carries a dimension past its limit, because both of those describe consumption that already happened.
 
 The check runs before the round is counted, so a pursuit bounded at eight rounds opens eight and refuses the ninth.
 
@@ -217,6 +217,33 @@ Opening a round is the same shape and smaller: two streams, the inquiry and the 
 
 **Both compositions live here because the dependency cannot point the other way.** Pursuit may read Counsel and does; Counsel knows nothing of Pursuit and must not, so a slice over there that loaded a pursuit would be a cycle rather than an edge.
 
+## Adopting a proposal under a pursuit
+
+A round is not the only way work starts inside a pursuit. An agent that makes its own proposals, rather than answering a round's question, adopts one directly, and `adopt_pursuit_proposal` is how it does that on the pursuit's authority rather than by stating a beamline and devices of its own.
+
+```
+   adopt_proposal             adopt_pursuit_proposal
+
+   caller states beamline     beamline read off the pursuit
+   caller states scopes       scopes read off the pursuit
+   places not asked about     every run's places checked
+   no budget                  refused once any dimension is spent,
+                              counted as one execution and no round
+   no pursuit on the record   PursuitProposalAdopted on the pursuit
+```
+
+The write is the advancing close without the round: the procedure and the execution Execution composes, the proposal Counsel records as adopted, and `PursuitProposalAdopted` on the pursuit, four streams in one append. Counsel's decider and the composing seam are called exactly as the close calls them, and both the proposal and the pursuit are appended at the versions folded, so two adoptions racing past the last of a budget cannot both land.
+
+**The pursuit must be running.** A held pursuit waits for a person and a stopped one is finished, the same reading that refuses closing a round, so neither authorizes work however it arrives.
+
+**The budget refuses here because nothing else would.** Opening a round is where a budget stops a loop, and adopting opens no round, so without this check an exhausted pursuit would still start work. Any bounded dimension refuses it, not only executions, because a budget is whichever runs out first.
+
+**The places are the close's rule, asked of the same function.** `keeper.pursuit.placing` holds the check both slices make, because one slice may not import another, and a plan a round could not dispatch cannot be adopted here either. Each slice raises its own refusal with the reason it hands back.
+
+**It is authorized at the pursuit's beamline**, read off the pursuit before the authorization, the order withdrawing takes. A principal fenced to one beamline cannot adopt under a pursuit at another, and an agent granted this command and not the bare adoption cannot start work outside a pursuit at all.
+
+What it does not check is who the pursuit was approved for. Any principal granted the command at a beamline may adopt under any running pursuit there; tying a pursuit to the one principal that may act on it would be a field on the pursuit, and nothing needs it while one agent stands at each beamline.
+
 ## Who may start one, and what keeps that safe
 
 Whoever authenticated, through either surface. All nine operations are published on MCP, including the one that hands out a standing permission, and that is worth stating rather than leaving to be noticed: every context here publishes every slice it has, so the default carried a heavier consequence this time than anywhere it had been applied before.
@@ -245,25 +272,27 @@ So a pursuit has a second genesis, `relay_pursuit`, for a principal whose job is
 
 ## Which commands may carry a time
 
-R8 in [Naming](../reference/naming.md#r8-ask-whether-the-record-makes-the-fact-or-describes-one) splits these six to one.
+R8 in [Naming](../reference/naming.md#r8-ask-whether-the-record-makes-the-fact-or-describes-one) splits these seven to one.
 
 ```
    start_pursuit         no time    authorizing is an act performed here
    relay_pursuit         no time    so is authorizing on a person's word
    open_pursuit_round    no time    so is putting a question
    close_pursuit_round   no time    so is reading an answer and acting on it
+   adopt_pursuit_proposal
+                         no time    so is starting work on its authority
    resume_pursuit        no time    so is putting it back to work
    withdraw_pursuit      no time    so is revoking
    charge_pursuit        a time     it was consumed somewhere else
 ```
 
-The six are speech acts, and a speech act happens where it is spoken: there is no earlier moment out in the world to be late to. Closing is the one worth arguing about, because an answer came from a thinker at some earlier moment. What the command does is tell this system to read an answer already on the record and act on it, and the moment this system acts is the moment the round ended. When the thinker concluded is on the inquiry.
+The seven are speech acts, and a speech act happens where it is spoken: there is no earlier moment out in the world to be late to. Closing is the one worth arguing about, because an answer came from a thinker at some earlier moment. What the command does is tell this system to read an answer already on the record and act on it, and the moment this system acts is the moment the round ended. When the thinker concluded is on the inquiry.
 
-`charge_pursuit` describes rather than makes, so it takes the caller's moment and falls back to the clock, beside `report_step` and away from the six around it.
+`charge_pursuit` describes rather than makes, so it takes the caller's moment and falls back to the clock, beside `report_step` and away from the seven around it.
 
 ## Idempotency, and the one transition that takes a key
 
-Four of the seven writing slices take a retry key and three do not.
+Four of the eight writing slices take a retry key and four do not.
 
 ```
    start_pursuit         key     a retry without one is a second standing
@@ -275,10 +304,12 @@ Four of the seven writing slices take a retry key and three do not.
    open_pursuit_round    none    the pursuit refuses a second round about
                                  an execution it already asked about
    close_pursuit_round   none    a round that already closed refuses
+   adopt_pursuit_proposal
+                         none    a proposal already adopted refuses
    resume_pursuit        none    a running pursuit refuses
 ```
 
-The three that go without are protected by something better than a cache: the domain refuses the duplicate. That matters most on closing, where the duplicate a retry would otherwise make is a second execution at a beamline.
+The four that go without are protected by something better than a cache: the domain refuses the duplicate. That matters most on closing and adopting, where the duplicate a retry would otherwise make is a second execution at a beamline.
 
 **Withdrawing is the exception, and it is a deliberate one.** A 409 is the right answer to somebody stopping a pursuit that had already stopped, and the wrong answer to one person's own retry after a timeout. Those are different events and only a key tells them apart, so a replayed withdrawal carrying its key is a second 204 and a withdrawal arriving without one still meets the decider. The contract tier pins both halves, because a cache that answered every repeat would hide the fact worth being told.
 
@@ -331,13 +362,14 @@ The Execution feature door is two names, and the first would have been six. The 
 | Read one back | `GET /pursuits/{pursuit_id}` | `get_pursuit` | `200` with the pursuit |
 | Ask the next question | `POST /pursuits/{pursuit_id}/rounds` | `open_pursuit_round` | `201` with the question to answer |
 | Act on the answer | `POST /pursuits/{pursuit_id}/rounds/{round_index}/close` | `close_pursuit_round` | `200` with what the round came to |
+| Start work on its authority | `POST /pursuits/{pursuit_id}/proposals/{proposal_id}/adopt` | `adopt_pursuit_proposal` | `201` with the execution it dispatched |
 | Record what it spent | `POST /pursuits/{pursuit_id}/charges` | `charge_pursuit` | `201` with the running total |
 | Let a held one carry on | `POST /pursuits/{pursuit_id}/resume` | `resume_pursuit` | `204` |
 | Take the authorization back | `POST /pursuits/{pursuit_id}/withdraw` | `withdraw_pursuit` | `204` |
 
 Rounds are a subcollection rather than a verb, because opening one creates something that is then addressable, and closing is a verb on the round rather than on the pursuit. Charges are a collection for the same reason: each call adds one to a list rather than transitioning anything. Both answer 201, beside the two geneses, because all of them create something. Resuming and withdrawing are verbs on the pursuit and answer 204, because neither creates anything and handing the record back would make the common case pay for the rare one.
 
-The single read carries the whole authorization: the goal, the beamline, the scopes, the budget, who authorized it and, when a relay started it, who the relay said approved it, whether it still stands and who stopped it. Every field is what somebody would be reading it to check. Beside it come where the budget stands and, while the pursuit is held, why.
+The single read carries the whole authorization: the goal, the beamline, the scopes, the budget, who authorized it and, when a relay started it, who the relay said approved it, whether it still stands and who stopped it. Every field is what somebody would be reading it to check. Beside it come where the budget stands and, while the pursuit is held, why, and beside the rounds the proposals adopted under it outside one, so a reader can find every execution `spent` counts.
 
 The listing has three filters, which follows [Equipment's](equipment.md#the-listing-and-why-it-has-three-filters) rule rather than Counsel's, and for a comparable reason: each filter has a caller who cannot work without one. The extra against the sibling listings is the beamline, and a pursuit names one in a way a proposal or an inquiry does not, because it is the authorization to run work there. So `?beamline=2-bm&status=Running` is the question somebody standing at a beamline asks, and `?status=Held` is the other one, which loops have stopped asking and are waiting for a person. Each row says which of the two answerable conclusions put it there, because one needs attention and the other needs data.
 
@@ -357,6 +389,8 @@ There is no pursuits table. A pursuit is worked out by replaying its events ever
                        occurred_at
    PursuitRoundClosed  pursuit_id, round_index, outcome, proposal_id,
                        dispatched_id, occurred_at
+   PursuitProposalAdopted
+                       pursuit_id, proposal_id, dispatched_id, occurred_at
    PursuitCharged      pursuit_id, dimension, amount, occurred_at
    PursuitResumed      pursuit_id, actor_id, occurred_at
    PursuitWithdrawn    pursuit_id, actor_id, occurred_at
@@ -366,7 +400,7 @@ Opening and closing a round are two events rather than one, because something ha
 
 The places ride beside the genesis rather than inside it, in the same append and only when the pursuit names some, so a pursuit started without places is the genesis alone, which is also every pursuit from before places could be named. A relayed pursuit's approver rides the same way, last in the append, so the three events of the widest genesis land together or not at all.
 
-A charge records what one round spent in one dimension, and charges add rather than replace. Only the four dimensions this system cannot measure for itself are written down; the other three are counted from the rounds, so writing one of those would count it twice and the attempt is refused.
+A charge records what one round spent in one dimension, and charges add rather than replace. Only the four dimensions this system cannot measure for itself are written down; the other three are counted from the rounds, the adoptions and the clock, so writing one of those would count it twice and the attempt is refused.
 
 The three events that stop or restart a pursuit each name the person who did it, because who took a permission back is the fact somebody will be looking for.
 
@@ -387,6 +421,7 @@ The three events that stop or restart a pursuit each name the person who did it,
 | `PursuitAlreadyExistsError` | 409 | Starting or relaying was aimed at an id that already has a history. |
 | `PursuitRoundCannotBeOpenedError` | 409 | The pursuit is held or has stopped, has spent one of its budget dimensions, or has already asked about this run. |
 | `PursuitRoundCannotBeClosedError` | 409 | No such round, it is already closed, or its question has no answer yet. Or, on a proposal, a run names a place or a compute place the pursuit does not authorize, or is of an operation whose place use nobody has declared; the reason names the run, the parameter and the place. |
+| `PursuitProposalCannotBeAdoptedError` | 409 | The pursuit is held or has stopped, or has spent one of its budget dimensions. Or a run of the proposal names a place or a compute place the pursuit does not authorize, or is of an operation whose place use nobody has declared; the reason names the run, the parameter and the place. A proposal no longer open is Counsel's refusal. |
 | `PursuitCannotBeResumedError` | 409 | It is running, or it was stopped for good. |
 | `PursuitCannotBeWithdrawnError` | 409 | It has already stopped. |
 | `ConcurrencyError` | 409 | The pursuit changed between the read and the write. Read it again and decide again. |
@@ -412,18 +447,20 @@ Refusing a second round about a run it has already asked about is what makes ope
        relay_pursuit/           the same genesis, an approver and a ceiling
        open_pursuit_round/      two streams in one append, across two contexts
        close_pursuit_round/     four streams in one append, across three
+       adopt_pursuit_proposal/  the same four, with no round
        charge_pursuit/          the one describing command here
        resume_pursuit/          refused from two of the three states
        withdraw_pursuit/        refused from one
        get_pursuit/             a query slice, so no decider
        list_pursuits/           the query a fold cannot serve
+     placing.py                 the places rule closing and adopting both ask
      routes.py                  HTTP mounting and the error-to-status mapping
      tools.py                   MCP tool registration
      settings.py                the ceiling on what a relay may start
      wire.py                    which handler gets idempotency, which gets tracing
 ```
 
-No context module, although this context crosses more boundaries than any other. A context module exists to carry another aggregate's state into a pure decision, and none of the seven deciders here takes one: what they decide is about the pursuit alone. Closing a round is the clearest case, because it looks like the exception. The outcome arrives already worked out, since working it out means reading an inquiry and a decision function never reads from a store, so the handler does the translation and the decider rules on whether the round may close at all.
+No context module, although this context crosses more boundaries than any other. A context module exists to carry another aggregate's state into a pure decision, and none of the eight deciders here takes one: what they decide is about the pursuit alone. Closing a round is the clearest case, because it looks like the exception. The outcome arrives already worked out, since working it out means reading an inquiry and a decision function never reads from a store, so the handler does the translation and the decider rules on whether the round may close at all.
 
 Custody reaches across without one too, and for the opposite reason: there the sibling's state is checked for existence and nothing is read off it. The five that exist are in Counsel and Execution.
 
@@ -445,6 +482,8 @@ Four commits first, and a fifth that is not this context's; places came later.
 
 **Relays came after places**, once people approved pursuits through a front end that holds the token rather than holding one themselves. `relay_pursuit`, `PursuitRelayed` and the ceiling are this context's; who holds the command is the deployment's policy. Starting moved its events into a genesis both slices call, because one slice may not import another, and nothing changed on the read model, because the listing carries no approver.
 
+**Adoption under a pursuit came after relays**, once a person could approve a pursuit and the agent it was approved for still adopted its own proposals with nothing reading the pursuit. `adopt_pursuit_proposal`, `PursuitProposalAdopted` and the places rule moving out of the close into a module both slices ask are this context's; taking the bare adoption away from the agent is the deployment's policy. Nothing changed on the read model, because the listing counts rounds and an adoption opens none.
+
 ## What is not here yet
 
 **What a pursuit has spent, on the listing.** The single read reports all seven dimensions and the one that ran out. The listing carries a round count, so finding every pursuit at a beamline that has nothing left means reading each one.
@@ -455,7 +494,7 @@ Four commits first, and a fifth that is not this context's; places came later.
 
 **Anything that ends a round refused for a place.** The round stays open and the pursuit stays running with an answer it can never act on, and the refusal is in the reply to whoever tried to close it rather than on the record. Feeding that refusal back to the thinker as the input to another round is the shape the facility wants, and nothing does it yet.
 
-**Places at an adoption outside a pursuit.** Adopting a plan directly asks a person for a beamline and devices and asks nothing about places, so a plan adopted that way moves data wherever its runs say, within the conductors' routes.
+**Places at an adoption outside a pursuit.** Adopting a plan directly asks a person for a beamline and devices and asks nothing about places, so a plan adopted that way moves data wherever its runs say, within the conductors' routes. Adopting under a pursuit is the bounded way, and an agent holds only that one.
 
 **Any second pursuit at one beamline being noticed.** A pursuit names a beamline and does not reserve it. Two at the same one are two records that happen to agree, and what stops them colliding is whatever stops two operators colliding. An event-sourced aggregate has no consistency boundary spanning its siblings, which is the same gap [Equipment](equipment.md#why-the-address-is-the-identity) refuses to hide for device addresses.
 

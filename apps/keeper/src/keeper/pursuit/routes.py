@@ -56,17 +56,23 @@ Five shapes:
              already closed, its inquiry carries no answer yet, or a run
              it proposed names a place the pursuit does not authorize or
              is of an operation whose place use nobody has declared
+         PursuitProposalCannotBeAdoptedError
+             the pursuit is held or has stopped, has spent a budget
+             dimension, or a run of the proposal names a place it does not
+             authorize or is of an operation whose place use nobody has
+             declared
          PursuitCannotBeResumedError
              the pursuit was running or had stopped
 
-Four more this context relies on and does not register.
+Five more this context relies on and does not register.
 `ExecutionNotFoundError` reaches a Pursuit route when a round names an
 execution that is not there, `InvalidOccurredAtError` when a charge
 carries a naive timestamp, and `OperationNotFoundError` when a round closing on
-a proposal cannot find the operation behind it. All three are Execution's.
-`InquiryNotFoundError` and `ProposalNotFoundError` are Counsel's, and
-reach a route here for the same reason: a round cites records in two other
-contexts and either could be gone. FastAPI's exception handlers are
+a proposal, or a proposal adopted under a pursuit, cannot find the operation
+behind it. All three are Execution's. `InquiryNotFoundError` and
+`ProposalNotFoundError` are Counsel's, and reach a route here for the same
+reason: a round and an adoption cite records in two other contexts and
+either could be gone. FastAPI's exception handlers are
 app-scoped, so the context that owns one maps it for the whole application
 and a second registration here would be the duplicate
 docs/reference/patterns.md warns against. That this context relies on
@@ -95,10 +101,12 @@ from keeper.pursuit.aggregates.pursuit import (
     PursuitCannotBeWithdrawnError,
     PursuitExceedsCeilingError,
     PursuitNotFoundError,
+    PursuitProposalCannotBeAdoptedError,
     PursuitRoundCannotBeClosedError,
     PursuitRoundCannotBeOpenedError,
 )
 from keeper.pursuit.features import (
+    adopt_pursuit_proposal,
     charge_pursuit,
     close_pursuit_round,
     get_pursuit,
@@ -141,6 +149,7 @@ def register_pursuit_routes(app: FastAPI) -> None:
     app.include_router(relay_pursuit.router)
     app.include_router(open_pursuit_round.router)
     app.include_router(close_pursuit_round.router)
+    app.include_router(adopt_pursuit_proposal.router)
     app.include_router(charge_pursuit.router)
     app.include_router(resume_pursuit.router)
     app.include_router(withdraw_pursuit.router)
@@ -164,6 +173,7 @@ def register_pursuit_routes(app: FastAPI) -> None:
         PursuitCannotBeWithdrawnError,
         PursuitRoundCannotBeOpenedError,
         PursuitRoundCannotBeClosedError,
+        PursuitProposalCannotBeAdoptedError,
         PursuitCannotBeResumedError,
     ):
         app.add_exception_handler(conflict_cls, _handle_conflict)

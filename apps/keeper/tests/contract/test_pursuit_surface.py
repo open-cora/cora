@@ -768,3 +768,41 @@ def test_the_listing_narrowed_by_an_inquiry_no_round_put_is_empty(client: TestCl
 
         assert page.status_code == 200, page.text
         assert page.json()["items"] == []
+
+
+def test_adopting_a_proposal_under_a_pursuit_is_a_201_naming_the_execution(
+    client: TestClient,
+) -> None:
+    with client:
+        pursuit_id = _a_pursuit(client)
+        proposal_id = _a_proposal(client)
+
+        adopted = client.post(f"/pursuits/{pursuit_id}/proposals/{proposal_id}/adopt")
+        body = client.get(f"/pursuits/{pursuit_id}").json()
+
+    assert adopted.status_code == 201, adopted.text
+    execution_id = adopted.json()["execution_id"]
+    assert body["adoptions"] == [{"proposal_id": proposal_id, "dispatched_id": execution_id}]
+    assert body["rounds"] == []
+
+
+def test_adopting_a_move_to_a_place_the_pursuit_does_not_authorize_is_a_conflict(
+    client: TestClient,
+) -> None:
+    with client:
+        pursuit_id = _a_pursuit(client, places=["19-bm", "alcf"])
+        proposal_id = _a_move_proposed(client, from_place="alcf", to_place="nersc")
+
+        adopted = client.post(f"/pursuits/{pursuit_id}/proposals/{proposal_id}/adopt")
+        body = client.get(f"/pursuits/{pursuit_id}").json()
+
+    assert adopted.status_code == 409, adopted.text
+    assert "'nersc'" in adopted.json()["detail"]
+    assert body["adoptions"] == []
+
+
+def test_adopting_under_a_pursuit_that_was_never_started_is_a_404(client: TestClient) -> None:
+    with client:
+        response = client.post(f"/pursuits/{uuid4()}/proposals/{uuid4()}/adopt")
+
+    assert response.status_code == 404, response.text
