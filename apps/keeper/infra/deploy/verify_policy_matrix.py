@@ -108,11 +108,11 @@ Derived by grouping `events` on principal_id, event_type and
 `payload->>'beamline'`, then mapping each event type to the command that
 produces it. Reads leave no event and are covered by `CLIENT_CALLS`.
 
-A command scoped by reading carries no beamline on its payload, so the
-grouping reads None for it, and the beamline it is authorized at is the one
-written on the record it read. `WithdrawPursuit` is the one such command
-production has issued, and its row carries the beamline of the pursuit it
-withdrew, which is what the handler hands to the authorization.
+A command whose handler reads its beamline off the record writes an event
+that names none, so its row says the beamline the handler would read
+rather than the payload's empty one. The withdrawal here is the one case:
+the 19-bm account withdrew a pursuit started at 19-bm, and since withdrawing
+was fenced the handler asks about that beamline.
 """
 
 CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
