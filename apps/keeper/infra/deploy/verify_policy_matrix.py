@@ -76,7 +76,7 @@ MEASURED: tuple[tuple[str, str, str | None], ...] = (
     ("19-bm", "OpenPursuitRound", None),
     ("19-bm", "ClosePursuitRound", None),
     ("19-bm", "StartPursuit", "19-bm"),
-    ("19-bm", "WithdrawPursuit", None),
+    ("19-bm", "WithdrawPursuit", "19-bm"),
     ("2-bm", "RegisterDataset", None),
     ("2-bm", "ClaimExecution", None),
     ("2-bm", "DispatchExecution", None),
@@ -107,6 +107,12 @@ MEASURED: tuple[tuple[str, str, str | None], ...] = (
 Derived by grouping `events` on principal_id, event_type and
 `payload->>'beamline'`, then mapping each event type to the command that
 produces it. Reads leave no event and are covered by `CLIENT_CALLS`.
+
+A command whose handler reads its beamline off the record writes an event
+that names none, so its row says the beamline the handler would read
+rather than the payload's empty one. The withdrawal here is the one case:
+the 19-bm account withdrew a pursuit started at 19-bm, and since withdrawing
+was fenced the handler asks about that beamline.
 """
 
 CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
