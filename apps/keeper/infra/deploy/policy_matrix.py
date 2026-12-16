@@ -358,8 +358,10 @@ all it can do is stop spending: the agent cancelled a hung job by hand
 when it had no other way, and through the keeper the same act is
 recorded with who asked.
 Whether it should adopt a particular plan without asking a person is not a
-permission: a pursuit's grant bounds what an adoption may do, and the
-per-plan yes lives in the agent's own instructions.
+permission, and nothing here enforces it. Adopting reads no pursuit, so an
+adoption is bounded by this grant and by the beamline alone; staying inside
+a pursuit a person approved is the agent's own instruction until adoption
+is tied to one.
 """
 
 RELAY_FENCED: tuple[str, ...] = ("RelayPursuit", "WithdrawPursuit")
