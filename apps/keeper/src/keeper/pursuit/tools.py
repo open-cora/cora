@@ -4,7 +4,7 @@
 always reaches the bundle the lifespan wired rather than one captured
 before startup finished.
 
-All eight are here, including the one that hands out a standing
+Every slice's tool is here, including the one that hands out a standing
 permission and the one that puts a held loop back to work, and that is
 worth stating rather than leaving to be noticed.
 
@@ -21,6 +21,7 @@ from collections.abc import Callable
 
 from mcp.server.fastmcp import FastMCP
 
+from keeper.pursuit.features.adopt_pursuit_proposal import tool as adopt_pursuit_proposal_tool
 from keeper.pursuit.features.charge_pursuit import tool as charge_pursuit_tool
 from keeper.pursuit.features.close_pursuit_round import tool as close_pursuit_round_tool
 from keeper.pursuit.features.get_pursuit import tool as get_pursuit_tool
@@ -54,6 +55,10 @@ def register_pursuit_tools(
     close_pursuit_round_tool.register(
         mcp,
         get_handler=lambda: get_handlers().close_pursuit_round,
+    )
+    adopt_pursuit_proposal_tool.register(
+        mcp,
+        get_handler=lambda: get_handlers().adopt_pursuit_proposal,
     )
     charge_pursuit_tool.register(
         mcp,

@@ -388,10 +388,12 @@ visibility = ["keeper.counsel"]
 # module, and is never written down here. That is the same sizing rule that
 # kept it off Counsel's door until an inquiry started naming it.
 #
-# `Operation` was absent for the same reason and arrived with plans. Closing
-# a round on a plan loads each run's operation once and keeps the loaded ones
-# by id, and that mapping writes the type down. The door grew by exactly the
-# one name the consumer started naming.
+# `Operation` was absent for the same reason and arrived with plans. Adopting
+# a plan on a pursuit's authority, in `keeper.pursuit.adopting`, loads each
+# run's operation once and keeps the loaded ones by id, and that mapping
+# writes the type down. The door grew by exactly the one name the consumer
+# started naming. The places rule in `keeper.pursuit.placing` names it in
+# its signature too, and the door did not move for that.
 [[interfaces]]
 from = ["keeper.execution.aggregates"]
 expose = [
@@ -466,16 +468,21 @@ visibility = ["keeper.pursuit"]
 # honest was describing the half something counted.
 #
 # Five names across two of Counsel's slices, and each is the pure half of
-# one. Opening a round decides an inquiry; closing one on a proposal
-# decides the adoption. Both call the decider rather than the handler,
-# because a handler appends on its own and separate appends are not the
-# single one each of these slices exists to make.
+# one. Opening a round decides an inquiry; adopting on a pursuit's
+# authority, which closing a round on a proposal and adopting a proposal
+# under a pursuit both do through `keeper.pursuit.adopting`, decides the
+# adoption. Each calls the decider rather than the handler, because a
+# handler appends on its own and separate appends are not the single one
+# each of these slices exists to make.
 #
 # Five stays five rather than collapsing behind a helper in Counsel. The
-# seam that was worth building sits in Execution, because two contexts
-# wanted the same composed run; nothing yet wants the same composed
-# adoption, and the rule of three in docs/reference/patterns.md is what
-# holds a shape where it is until something does.
+# composed adoption has two spellings, one per context: Counsel's handler,
+# which states its bound, and `keeper.pursuit.adopting`, which reads its
+# bound off the pursuit for both slices here. A helper in Counsel shared by
+# all three would call this decider, and so import the slice holding it,
+# whose package imports the handler that would import the helper back. What
+# the two spellings do share is the composing seam in Execution, which is
+# where the knowledge of how a run is composed lives.
 [[interfaces]]
 from = ["keeper.counsel"]
 expose = [

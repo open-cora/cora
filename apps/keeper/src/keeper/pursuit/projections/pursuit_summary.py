@@ -1,12 +1,15 @@
 """Fold pursuit events into one row per pursuit.
 
-Five of the seven event types land here and two do not. A charge moves no
+Five of the pursuit's event types land here and the rest do not. A charge moves no
 column on this row, because what a pursuit has spent is not on it: seven
 numbers against seven limits, one of which depends on the clock at the
 moment of asking. Subscribing to an event this does nothing with would
 make the worker wake for every token a thinker reports. The places a
 pursuit authorizes move no column either, because the row carries neither
-the scopes nor the places, for the reason the summary gives.
+the scopes nor the places, for the reason the summary gives. Neither does
+the person a relay named, nor a proposal adopted under a pursuit: the row
+carries no approver and no count of executions, only of rounds, and an
+adoption opens none.
 
 ## Every arm writes values the event carries
 

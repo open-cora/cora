@@ -49,6 +49,18 @@ trick. A conductor polls for those already and knows nothing about
 proposals, so adoption adds an entrance to the path that exists rather than
 a path of its own. Nothing in the conductor changed for it.
 
+There are three entrances, and this context holds one of them. Adopting
+here, `adopt_proposal`, asks the caller for the beamline and the devices.
+The other two are in [Pursuit](pursuit.md), which reads this context and is
+not read by it: a round that advances adopts the proposal its thinker
+answered with, and
+[`adopt_pursuit_proposal`](pursuit.md#adopting-a-proposal-under-a-pursuit)
+adopts one somebody names, both at the pursuit's beamline over its devices,
+inside its places and against its budget. Each calls this context's decider
+for the proposal's own arm, so a proposal is adopted once whichever door it
+went through. An agent holds only the last of the three: it adopts its own
+proposals under a pursuit a person approved, and not here.
+
 ### What a proposal does not say, and why the caller must
 
 A proposal cites an operation and carries values. A procedure needs a name, a
@@ -135,7 +147,8 @@ revision the way any dispatch does. A name that beamline does not hold,
 or an override that does not fit, is refused with Execution's
 `InvalidProcedureParametersError`, a 400, before anything is appended,
 so the proposal stays open to be adopted where the setup is held. A
-pursuit round that advances does the same at the pursuit's beamline.
+pursuit round that advances, and an adoption under a pursuit, do the same
+at the pursuit's beamline.
 [Execution](execution.md#a-step-checked-against-the-setup-it-names)
 holds the rule itself.
 
@@ -203,10 +216,11 @@ device use nobody has declared is refused, naming the operation, so a plan
 always knows what each of its steps touches; one run alone is composed as it
 always was.
 
-**Inside a pursuit, its places are checked too.** A round closing on a plan
-reads each run's places through its operation's [place
-use](execution.md#place-use-which-the-facility-declares-too) and refuses the
-close if any is a place the [pursuit](pursuit.md#the-places-it-may-use) does
+**Inside a pursuit, its places are checked too.** A round closing on a plan,
+and a plan adopted under a pursuit, read each run's places through its
+operation's [place
+use](execution.md#place-use-which-the-facility-declares-too) and are refused
+if any is a place the [pursuit](pursuit.md#the-places-it-may-use) does
 not authorize, or if nobody has declared which of an operation's parameters
 name places. That is the pursuit's rule rather than this context's: adopting
 outside a pursuit asks a person for the beamline and the devices, and asks
@@ -688,7 +702,7 @@ Two stemmers grew by one word between them, both in the test tier. `made` is the
 
 **The basis.** What the agent looked at before it advised: datasets, prior runs, an objective. This is the part people mean when they say an agent has context, and it is deliberately absent from the first design rather than deferred within it. Three things have to be decided together and none is decided: whether ids in a basis are checked to exist, which is an existence check across a context door that does not scale from Custody's one to a set of forty; whether a basis is a field or a table; and what a reference means once the data behind it has changed, which is the question a record of what was pointed at, at a moment, cannot answer on its own.
 
-**What a proposal is in service of.** This was deferred as an aggregate and probably a context, and it landed as both: [Pursuit](pursuit.md) holds the goal, the budget and the stopping conditions. Nothing came back here. A proposal made inside a pursuit carries no field saying so, because the pursuit's round names the proposal and a second copy of that join would be a fact written twice.
+**What a proposal is in service of.** This was deferred as an aggregate and probably a context, and it landed as both: [Pursuit](pursuit.md) holds the goal, the budget and the stopping conditions. Nothing came back here. A proposal made inside a pursuit carries no field saying so, because the pursuit's round, or its adoption under the pursuit, names the proposal and a second copy of that join would be a fact written twice.
 
 **The agent.** An Actor in Access, as argued above, with the deciding software's version unrecorded. The trigger is something needing to ask a question about an agent across proposals.
 

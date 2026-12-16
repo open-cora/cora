@@ -3,8 +3,9 @@
 The agent works beside the operator and decides what to do next. Under the
 beamline's principal the record could not tell its acts from the
 conductor's, which is why it has its own, and the point of its own is what
-it is refused: anything that starts, reports or files work, and adopting
-anywhere but where it stands.
+it is refused: anything that starts, reports or files work, adopting
+anywhere but where it stands, and adopting outside a pursuit a person
+approved.
 
 The first rule is the trap underneath any new subject. The installer mints
 a token and writes a binding for each subject on its own list, and the
@@ -78,6 +79,6 @@ def test_an_agent_adopts_and_cancels_only_where_it_stands_and_otherwise_only_adv
             ("MakeProposal", None),
             ("ProposePlan", None),
             ("RecordDatasetFinding", None),
-            ("AdoptProposal", beamline),
+            ("AdoptPursuitProposal", beamline),
             ("RequestExecutionCancellation", beamline),
         }

@@ -59,26 +59,13 @@ to what a standing authorization means, which is this aggregate's
 question rather than Counsel's or Execution's, and nothing here needs it
 now that an operation can say so.
 
-## Which places a round's runs may name, and who says which values are places
+## Which places a round's runs may name
 
-The pursuit says which places, and the facility says which values. A
-pursuit names the places its runs may read, write and move data between
-and the compute places they may process at, and each operation declares
-which of a run's parameters name one of each. Before anything is composed,
-every run's places are read through its operation's declaration and
-checked against the pursuit's, and the first that is not authorized
-refuses the close, naming the run, the parameter and the place.
-
-Nothing is inferred on either side. A run of an operation whose place use
-nobody has declared is refused rather than read as naming nothing,
-because a move nobody can read the ends of is a move that could go
-anywhere a conductor routes. A pursuit that named no places authorizes
-none, so its rounds may close on runs that only drive devices, which is
-also every pursuit started before places could be named.
-
-A retired operation is left to the composing seam, which refuses it first
-whatever else is true of it. Its place use can no longer be declared, so a
-refusal about that would send the caller after a fix that cannot be made.
+Only places the pursuit authorizes, read through each operation's declared
+place use. Before anything is composed `adopt_under` hands the runs to
+`unauthorized_place`, and the first run it reports refuses the close,
+naming the run, the parameter and the place. Why nothing is inferred on
+either side is that module's to say.
 
 A refused round stays open. The pursuit's places cannot be widened and the
 proposal cannot be changed, so a round refused for a place it does not
@@ -89,9 +76,11 @@ closing the round.
 ## Why this composes rather than calling adoption's handler
 
 Counsel's adopting slice would append on its own, and the four writes
-would stop being one. So its decider is called for the fact it owns, the
-proposal being adopted, and `keeper.execution.composing` is called for the
-run, and this handler commits all of it with its own round beside them.
+would stop being one. So `adopt_under` calls its decider for the fact it
+owns, the proposal being adopted, and `keeper.execution.composing` for the
+run, and hands the appends back, and this handler commits all of it with
+its own round beside them. Adopting a proposal under a pursuit asks the
+same function and writes its own event where this writes the round.
 
 The alternative would be to let the two happen apart and accept the
 window. What is in that window is a beamline running work against a budget
@@ -99,33 +88,18 @@ that has not been debited, and a round that can be closed a second time
 because the first close never landed.
 """
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
 from keeper.counsel.aggregates.inquiry import InquiryConclusion, InquiryNotFoundError, load_inquiry
-from keeper.counsel.aggregates.proposal import (
-    PROPOSAL_STREAM_TYPE,
-    ProposalNotFoundError,
-    load_proposal_with_version,
-)
-from keeper.counsel.aggregates.proposal import to_payload as proposal_payload
-from keeper.counsel.features.adopt_proposal import AdoptProposal
-from keeper.counsel.features.adopt_proposal import decide as decide_adoption
-from keeper.execution.aggregates.operation import (
-    Operation,
-    OperationNotFoundError,
-    load_operation,
-)
-from keeper.execution.composing import compose_runs
-from keeper.execution.resolving import resolve_setups
 from keeper.infrastructure.kernel import Kernel
 from keeper.infrastructure.logging import get_logger
 from keeper.infrastructure.ports import Deny
 from keeper.infrastructure.ports.event_store import NewEvent, StreamAppend
 from keeper.infrastructure.slices.envelope import to_new_event
+from keeper.pursuit.adopting import adopt_under
 from keeper.pursuit.aggregates.pursuit import (
     PURSUIT_STREAM_TYPE,
     Pursuit,
@@ -325,8 +299,9 @@ def bind(deps: Kernel) -> Handler:
 
         Only reached on the advancing outcome. The proposal is the one the
         inquiry named when it was answered, so nothing here chooses it, and
-        a plan of several runs is composed whole, as one execution, with
-        each run's operation loaded once.
+        `adopt_under` does the rest: a plan of several runs is composed
+        whole, as one execution, and a run naming a place the pursuit does
+        not authorize refuses the close before anything is composed.
         """
         turn = pursuit.round_at(command.round_index)
         inquiry = None if turn is None else await load_inquiry(deps.event_store, turn.inquiry_id)
@@ -337,109 +312,19 @@ def bind(deps: Kernel) -> Handler:
                 "its inquiry proposed something and named no proposal",
             )
 
-        proposal, proposal_version = await load_proposal_with_version(
-            deps.event_store, inquiry.proposal_id
-        )
-        if proposal is None:
-            raise ProposalNotFoundError(inquiry.proposal_id)
-        loaded: dict[UUID, Operation] = {}
-        for proposed in proposal.runs:
-            if proposed.operation_id not in loaded:
-                operation = await load_operation(deps.event_store, proposed.operation_id)
-                if operation is None:
-                    raise OperationNotFoundError(proposed.operation_id)
-                loaded[proposed.operation_id] = operation
-        runs = [(loaded[proposed.operation_id], proposed.parameters) for proposed in proposal.runs]
-        refuse_unauthorized_places(pursuit, command, runs)
-
-        setups = await resolve_setups(deps, beamline=pursuit.beamline.value, runs=runs)
-        composed = compose_runs(
-            runs=runs,
-            beamline=pursuit.beamline.value,
-            scopes=pursuit.scopes,
-            drives_no_device=False,
-            setups=setups,
+        dispatched_id, appends = await adopt_under(
+            deps,
+            pursuit,
+            inquiry.proposal_id,
+            refuse=lambda reason: PursuitRoundCannotBeClosedError(
+                command.pursuit_id, command.round_index, reason
+            ),
             now=now,
-            new_id=deps.id_generator.new_id,
             envelope=envelope,
         )
-        adoption = decide_adoption(
-            proposal,
-            AdoptProposal(
-                proposal_id=inquiry.proposal_id,
-                beamline=pursuit.beamline.value,
-                scopes=pursuit.scopes,
-                drives_no_device=False,
-            ),
-            execution_id=composed.execution_id,
-            step_id=composed.step_ids[0],
-            now=now,
-        )
-        appends = [
-            *composed.appends,
-            StreamAppend(
-                stream_type=PROPOSAL_STREAM_TYPE,
-                stream_id=inquiry.proposal_id,
-                expected_version=proposal_version,
-                events=[
-                    envelope(type(event).__name__, proposal_payload(event), event.occurred_at)
-                    for event in adoption
-                ],
-            ),
-        ]
-        return inquiry.proposal_id, appends, composed.execution_id
+        return inquiry.proposal_id, appends, dispatched_id
 
     return handler
 
 
-def refuse_unauthorized_places(
-    pursuit: Pursuit,
-    command: ClosePursuitRound,
-    runs: Sequence[tuple[Operation, Mapping[str, Any]]],
-) -> None:
-    """Raise unless every place each run names is one this pursuit authorizes.
-
-    Pure, and public so the rule can be read and tested apart from the
-    loading around it. Runs are checked in the order proposed and the first
-    refusal is the one raised, so the same plan meets the same refusal on
-    every attempt.
-
-    A run's places are read through its operation's declaration and
-    nowhere else: `place_parameters` against the pursuit's places and
-    `compute_place_parameters` against its compute places. A parameter the
-    run leaves out names nothing, so a collection that does not say where
-    it lands is checked for its devices alone. A run of an operation nobody
-    has declared is refused, and a retired one is left to the composing
-    seam, for the reasons the module docstring gives.
-    """
-    for index, (operation, parameters) in enumerate(runs):
-        if operation.is_retired:
-            continue
-        declared = operation.place_use
-        if declared is None:
-            raise PursuitRoundCannotBeClosedError(
-                command.pursuit_id,
-                command.round_index,
-                f"run {index} is of operation {operation.id}, and nothing has declared "
-                "which of its parameters name places, so this pursuit cannot tell which "
-                "places the run would use",
-            )
-        for parameter, place in declared.places_in(parameters):
-            if place not in pursuit.places:
-                raise PursuitRoundCannotBeClosedError(
-                    command.pursuit_id,
-                    command.round_index,
-                    f"run {index} names {place!r} in {parameter!r}, and this pursuit does "
-                    "not authorize that place",
-                )
-        for parameter, place in declared.compute_places_in(parameters):
-            if place not in pursuit.compute_places:
-                raise PursuitRoundCannotBeClosedError(
-                    command.pursuit_id,
-                    command.round_index,
-                    f"run {index} processes at {place!r}, named in {parameter!r}, and this "
-                    "pursuit does not authorize that compute place",
-                )
-
-
-__all__ = ["ANSWERS_TO", "ClosedRound", "Handler", "bind", "refuse_unauthorized_places"]
+__all__ = ["ANSWERS_TO", "ClosedRound", "Handler", "bind"]

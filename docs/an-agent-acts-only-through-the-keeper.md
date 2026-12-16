@@ -107,8 +107,9 @@ stay with the conductor, which is the only part that starts work.
 Its principal holds what an adviser needs and nothing a worker does. It
 reads what every principal reads. It proposes runs and plans and records
 findings on datasets, none of which runs anything. It adopts a proposal only
-at its own beamline, which is the one act that starts work, and a pursuit's
-grant bounds what that adoption may do. It starts, claims, reports and files
+under a pursuit a person approved, at its own beamline, which is the one act
+that starts work: the work runs at the pursuit's beamline over its devices,
+inside its places, and against its budget. It starts, claims, reports and files
 no work, defines no setup or procedure, and starts or funds no pursuit. So
 it never holds more than the beamline it works beside, and the record names
 it apart from the conductor.
@@ -154,8 +155,9 @@ that sets no ceiling refuses every relayed pursuit.
 
 A grant given once also fixes speed. "These tiles, this mosaic, up to this
 many nodes" lets the agent propose and adopt inside it without asking again,
-and a person is asked again only past it. The keeper already lets the agent
-adopt its own proposals; the per-plan yes lives in its instructions.
+and a person is asked again only past it. The agent adopts its own proposals
+under that pursuit and the keeper refuses any that would leave it, so the
+per-plan yes lives in its instructions and the pursuit-wide one in the record.
 
 ### Control of running work
 

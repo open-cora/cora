@@ -58,6 +58,7 @@ EXPECTED_OPENAPI_PATHS = frozenset(
         "/pursuits/{pursuit_id}/rounds",
         "/pursuits/{pursuit_id}/charges",
         "/pursuits/{pursuit_id}/rounds/{round_index}/close",
+        "/pursuits/{pursuit_id}/proposals/{proposal_id}/adopt",
         "/pursuits/{pursuit_id}/resume",
         "/operations",
         "/operations/{operation_id}",

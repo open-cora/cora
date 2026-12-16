@@ -162,7 +162,9 @@ CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(
             "GetSetup",
             "MakeProposal",
             "ProposePlan",
-            "AdoptProposal",
+            "ListPursuits",
+            "GetPursuit",
+            "AdoptPursuitProposal",
             "RequestExecutionCancellation",
             "RecordDatasetFinding",
         )

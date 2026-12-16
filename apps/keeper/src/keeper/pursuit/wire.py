@@ -55,7 +55,8 @@ asked about, so a retry is a 409 from the domain rather than a duplicate
 the chassis had to catch. Closing one is the same: a round that already
 closed refuses, which matters more there than anywhere else here, because
 the duplicate a retry would otherwise make is a second execution at a
-beamline.
+beamline. Adopting a proposal under a pursuit is the same again: the
+proposal is no longer open after the first, so Counsel refuses the second.
 
 Relaying takes the wrapper for the genesis reason, and takes the
 deployment's ceiling besides, read once here from the context's own
@@ -85,6 +86,7 @@ from keeper.pursuit.adapters import (
 )
 from keeper.pursuit.aggregates.pursuit.summary import PursuitSummaryLookup
 from keeper.pursuit.features import (
+    adopt_pursuit_proposal,
     charge_pursuit,
     close_pursuit_round,
     get_pursuit,
@@ -108,6 +110,7 @@ class PursuitHandlers:
     relay_pursuit: relay_pursuit.IdempotentHandler
     open_pursuit_round: open_pursuit_round.Handler
     close_pursuit_round: close_pursuit_round.Handler
+    adopt_pursuit_proposal: adopt_pursuit_proposal.Handler
     charge_pursuit: charge_pursuit.IdempotentHandler
     resume_pursuit: resume_pursuit.Handler
     withdraw_pursuit: withdraw_pursuit.IdempotentHandler
@@ -171,6 +174,11 @@ def wire_pursuit(deps: Kernel, settings: PursuitSettings | None = None) -> Pursu
         close_pursuit_round=with_tracing(
             close_pursuit_round.bind(deps),
             command_name="ClosePursuitRound",
+            bc=_BC,
+        ),
+        adopt_pursuit_proposal=with_tracing(
+            adopt_pursuit_proposal.bind(deps),
+            command_name="AdoptPursuitProposal",
             bc=_BC,
         ),
         resume_pursuit=with_tracing(

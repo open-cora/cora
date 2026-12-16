@@ -22,6 +22,7 @@ from keeper.pursuit.aggregates.pursuit.events import (
     PursuitCharged,
     PursuitEvent,
     PursuitPlacesAuthorized,
+    PursuitProposalAdopted,
     PursuitRelayed,
     PursuitResumed,
     PursuitRoundClosed,
@@ -35,6 +36,7 @@ from keeper.pursuit.aggregates.pursuit.state import (
     BudgetDimension,
     InvalidPursuitChargeError,
     Pursuit,
+    PursuitAdoption,
     PursuitBeamline,
     PursuitGoal,
     PursuitRound,
@@ -94,6 +96,10 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
     Both hold the same moment, because the command that produces this event
     accepts no timestamp from its caller, and the one the fold can see is
     the payload's.
+
+    An adoption appends and moves nothing else. It leaves the status where
+    it was, because only a pursuit already running can adopt, and adopting
+    is not an answer that could hold or stop it.
 
     The status is set by which arm ran and is never read off a payload, so
     it cannot contradict the event that produced it.
@@ -169,6 +175,15 @@ def evolve(state: Pursuit | None, event: PursuitEvent) -> Pursuit:
                 ),
                 status=after,
                 holding_index=round_index if after is PursuitStatus.HELD else None,
+            )
+        case PursuitProposalAdopted(proposal_id=proposal_id, dispatched_id=dispatched_id):
+            adopting = require_state(state, "PursuitProposalAdopted")
+            return replace(
+                adopting,
+                adoptions=(
+                    *adopting.adoptions,
+                    PursuitAdoption(proposal_id=proposal_id, dispatched_id=dispatched_id),
+                ),
             )
         case PursuitResumed():
             return replace(

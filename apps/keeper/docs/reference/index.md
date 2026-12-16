@@ -53,12 +53,12 @@ here.
    aggregates         11     Actor, Policy, Operation, Procedure, Setup,
                              Execution, Dataset, Proposal, Inquiry, Device,
                              Pursuit
-   slices             65     four on Actor, four on Policy,
+   slices             66     four on Actor, four on Policy,
                              six on Operation, four on Procedure,
                              four on Setup, ten on Execution,
                              seven on Dataset, six on Proposal,
                              five on Inquiry, six on Device,
-                             nine on Pursuit
+                             ten on Pursuit
 ```
 
 Those three match the integers `test_fitness_scope.py` pins, and

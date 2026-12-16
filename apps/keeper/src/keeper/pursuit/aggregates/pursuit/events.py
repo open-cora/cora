@@ -288,12 +288,39 @@ class PursuitResumed:
     occurred_at: datetime
 
 
+@dataclass(frozen=True)
+class PursuitProposalAdopted:
+    """A proposal was adopted on this pursuit's authority, outside any round.
+
+    The pursuit is the subject because the pursuit is what authorized it:
+    the proposal's own stream records that it was adopted, and this records
+    which standing authorization the work was started under, so a reader of
+    either finds the other.
+
+    `proposal_id` and `dispatched_id` are the two halves an advancing round
+    carries, the advice taken up and the execution it became, and here both
+    are always present because nothing else could have happened. The
+    beamline and the scopes are not repeated: they are the pursuit's, read
+    off it when the work was composed, and a copy would be a second account
+    of a fact already on this stream.
+
+    Adopting is an act performed here, so the command behind this accepts no
+    timestamp, beside the round events and away from the charge.
+    """
+
+    pursuit_id: UUID
+    proposal_id: UUID
+    dispatched_id: UUID
+    occurred_at: datetime
+
+
 PursuitEvent = (
     PursuitStarted
     | PursuitPlacesAuthorized
     | PursuitRelayed
     | PursuitRoundOpened
     | PursuitRoundClosed
+    | PursuitProposalAdopted
     | PursuitCharged
     | PursuitResumed
     | PursuitWithdrawn
@@ -351,6 +378,13 @@ def to_payload(event: PursuitEvent) -> dict[str, Any]:
                 "dispatched_id": (
                     None if event.dispatched_id is None else str(event.dispatched_id)
                 ),
+                "occurred_at": event.occurred_at.isoformat(),
+            }
+        case PursuitProposalAdopted():
+            return {
+                "pursuit_id": str(event.pursuit_id),
+                "proposal_id": str(event.proposal_id),
+                "dispatched_id": str(event.dispatched_id),
                 "occurred_at": event.occurred_at.isoformat(),
             }
         case PursuitResumed():
@@ -458,6 +492,17 @@ def from_stored(stored: StoredEvent) -> PursuitEvent:
                 ),
                 extra=(ValueError,),
             )
+        case "PursuitProposalAdopted":
+            return deserialize_or_raise(
+                "PursuitProposalAdopted",
+                lambda: PursuitProposalAdopted(
+                    pursuit_id=UUID(payload["pursuit_id"]),
+                    proposal_id=UUID(payload["proposal_id"]),
+                    dispatched_id=UUID(payload["dispatched_id"]),
+                    occurred_at=datetime.fromisoformat(payload["occurred_at"]),
+                ),
+                extra=(ValueError,),
+            )
         case "PursuitResumed":
             return deserialize_or_raise(
                 "PursuitResumed",
@@ -498,6 +543,7 @@ __all__ = [
     "PursuitCharged",
     "PursuitEvent",
     "PursuitPlacesAuthorized",
+    "PursuitProposalAdopted",
     "PursuitRelayed",
     "PursuitResumed",
     "PursuitRoundClosed",
