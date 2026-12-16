@@ -100,9 +100,11 @@ def test_the_policy_matrix_names_every_beamline_the_tree_has() -> None:
 def test_the_policy_matrix_fences_subjects_that_are_beamlines_or_known_roles() -> None:
     matrix = _matrix()
     agents = {f"agent-{beamline}" for beamline in matrix.AGENT_BEAMLINES}
+    relays = {f"relay-{beamline}" for beamline in matrix.RELAY_BEAMLINES}
 
     assert set(matrix.AGENT_BEAMLINES) <= set(_registered())
-    assert set(matrix.SUBJECTS) == set(_registered()) | _ROLES | agents
+    assert set(matrix.RELAY_BEAMLINES) <= set(_registered())
+    assert set(matrix.SUBJECTS) == set(_registered()) | _ROLES | agents | relays
 
 
 def test_the_installer_mints_a_token_for_every_beamline_the_tree_has() -> None:

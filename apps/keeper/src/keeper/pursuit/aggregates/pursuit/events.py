@@ -28,6 +28,11 @@ would split one event into two shapes told apart by what their payloads
 lack. So a pursuit started with places is written as the genesis and this,
 in one append, and one started without them is the genesis alone, which is
 also every pursuit in the log from before places could be named.
+
+`PursuitRelayed` rides beside the genesis for the same reason, and only on
+a pursuit a relay started. It carries whose yes the relay was passing on,
+and a pursuit started on a principal's own authority has nobody else to
+name.
 """
 
 from collections.abc import Mapping
@@ -103,6 +108,32 @@ class PursuitPlacesAuthorized:
     pursuit_id: UUID
     places: tuple[str, ...]
     compute_places: tuple[str, ...]
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class PursuitRelayed:
+    """A relay started this pursuit on a person's word, and named the person.
+
+    A relay is a principal that hears people somewhere this system cannot
+    see, a chat, a form, a terminal, and passes their approval on. The
+    genesis beside this names the relay as the actor, because the relay is
+    who authenticated and wrote it; this names the person whose yes it
+    carried, as the relay identifies them.
+
+    `issuer` is the identity system the person was known by and `subject`
+    the person's id in it. A claim the relay made rather than an identity
+    this system checked, and recorded as one: what the record says is that
+    this relay vouched for this person.
+
+    Written only in the append that writes the genesis, for the reason
+    `PursuitPlacesAuthorized` is: nothing a pursuit has done ran before its
+    approver was on the record.
+    """
+
+    pursuit_id: UUID
+    issuer: str
+    subject: str
     occurred_at: datetime
 
 
@@ -260,6 +291,7 @@ class PursuitResumed:
 PursuitEvent = (
     PursuitStarted
     | PursuitPlacesAuthorized
+    | PursuitRelayed
     | PursuitRoundOpened
     | PursuitRoundClosed
     | PursuitCharged
@@ -293,6 +325,13 @@ def to_payload(event: PursuitEvent) -> dict[str, Any]:
                 "pursuit_id": str(event.pursuit_id),
                 "places": list(event.places),
                 "compute_places": list(event.compute_places),
+                "occurred_at": event.occurred_at.isoformat(),
+            }
+        case PursuitRelayed():
+            return {
+                "pursuit_id": str(event.pursuit_id),
+                "issuer": event.issuer,
+                "subject": event.subject,
                 "occurred_at": event.occurred_at.isoformat(),
             }
         case PursuitRoundOpened():
@@ -379,6 +418,17 @@ def from_stored(stored: StoredEvent) -> PursuitEvent:
                 ),
                 extra=(ValueError,),
             )
+        case "PursuitRelayed":
+            return deserialize_or_raise(
+                "PursuitRelayed",
+                lambda: PursuitRelayed(
+                    pursuit_id=UUID(payload["pursuit_id"]),
+                    issuer=str(payload["issuer"]),
+                    subject=str(payload["subject"]),
+                    occurred_at=datetime.fromisoformat(payload["occurred_at"]),
+                ),
+                extra=(ValueError,),
+            )
         case "PursuitRoundOpened":
             return deserialize_or_raise(
                 "PursuitRoundOpened",
@@ -448,6 +498,7 @@ __all__ = [
     "PursuitCharged",
     "PursuitEvent",
     "PursuitPlacesAuthorized",
+    "PursuitRelayed",
     "PursuitResumed",
     "PursuitRoundClosed",
     "PursuitRoundOpened",

@@ -69,6 +69,13 @@ class PursuitRoundResponse(BaseModel):
     dispatched_id: UUID | None = None
 
 
+class ApproverResponse(BaseModel):
+    """The person a relay said approved a pursuit, by the relay's id for them."""
+
+    issuer: str = Field(description="The identity system the subject belongs to.")
+    subject: str = Field(description="The person's opaque id inside that system.")
+
+
 class PursuitResponse(BaseModel):
     """One pursuit, as somebody checking what it may do reads it."""
 
@@ -90,6 +97,14 @@ class PursuitResponse(BaseModel):
             "Running while it may still authorize work, Held while it waits for a "
             "person to resume or withdraw it, Stopped once it may not."
         )
+    )
+    approver: ApproverResponse | None = Field(
+        default=None,
+        description=(
+            "Who a relay said approved it, when a relay started it; null when a "
+            "principal started it on its own authority. A claim the relay made, "
+            "not an identity this system checked."
+        ),
     )
     stopped_by: UUID | None = Field(
         default=None,
@@ -175,6 +190,11 @@ async def get_pursuit(
         started_at=pursuit.started_at.isoformat(),
         status=pursuit.status,
         stopped_by=pursuit.stopped_by,
+        approver=(
+            None
+            if pursuit.approver is None
+            else ApproverResponse(issuer=pursuit.approver.issuer, subject=pursuit.approver.subject)
+        ),
         spent=dict(reading.spent),
         exhausted_by=reading.exhausted_by,
         held_for=pursuit.held_for,

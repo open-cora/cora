@@ -96,6 +96,7 @@ SUBJECTS = (
     "turner",
     "viewer",
     "agent-19-bm",
+    "relay-19-bm",
     "admin",
 )
 _BY_ACTOR_ID = {str(uuid5(_ACTOR_NAMESPACE, subject)): subject for subject in SUBJECTS}

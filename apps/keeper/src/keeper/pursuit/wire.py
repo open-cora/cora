@@ -57,7 +57,12 @@ closed refuses, which matters more there than anywhere else here, because
 the duplicate a retry would otherwise make is a second execution at a
 beamline.
 
-One slice takes more than the kernel. `list_pursuits` reads a projection,
+Relaying takes the wrapper for the genesis reason, and takes the
+deployment's ceiling besides, read once here from the context's own
+settings. A misspelt dimension in that setting stops the process here,
+at boot, rather than at the first approval somebody relays.
+
+Listing takes something else the kernel cannot hold. `list_pursuits` reads a projection,
 which the kernel cannot hold because the kernel is declared in
 infrastructure and a pursuit summary is this context's own idea, so this
 module picks the implementation and passes it in.
@@ -85,10 +90,12 @@ from keeper.pursuit.features import (
     get_pursuit,
     list_pursuits,
     open_pursuit_round,
+    relay_pursuit,
     resume_pursuit,
     start_pursuit,
     withdraw_pursuit,
 )
+from keeper.pursuit.settings import PursuitSettings
 
 _BC = "pursuit"
 
@@ -98,6 +105,7 @@ class PursuitHandlers:
     """The bundle, one field per slice."""
 
     start_pursuit: start_pursuit.IdempotentHandler
+    relay_pursuit: relay_pursuit.IdempotentHandler
     open_pursuit_round: open_pursuit_round.Handler
     close_pursuit_round: close_pursuit_round.Handler
     charge_pursuit: charge_pursuit.IdempotentHandler
@@ -123,8 +131,13 @@ def _pursuit_summary_lookup(deps: Kernel) -> PursuitSummaryLookup:
     raise UnreadableSummariesError(type(deps.event_store).__name__)
 
 
-def wire_pursuit(deps: Kernel) -> PursuitHandlers:
-    """Build the Pursuit handlers."""
+def wire_pursuit(deps: Kernel, settings: PursuitSettings | None = None) -> PursuitHandlers:
+    """Build the Pursuit handlers.
+
+    `settings` is read from the environment when not given, which is every
+    deployment; a test hands one over to choose the ceiling.
+    """
+    ceiling = (settings if settings is not None else PursuitSettings()).ceiling
     return PursuitHandlers(
         start_pursuit=with_tracing(
             with_idempotency(
@@ -136,6 +149,18 @@ def wire_pursuit(deps: Kernel) -> PursuitHandlers:
                 lock_stale_seconds=deps.settings.idempotency_lock_stale_seconds,
             ),
             command_name="StartPursuit",
+            bc=_BC,
+        ),
+        relay_pursuit=with_tracing(
+            with_idempotency(
+                relay_pursuit.bind(deps, ceiling),
+                deps.idempotency_store,
+                command_name="RelayPursuit",
+                serialize_result=str,
+                deserialize_result=lambda raw: UUID(str(raw)),
+                lock_stale_seconds=deps.settings.idempotency_lock_stale_seconds,
+            ),
+            command_name="RelayPursuit",
             bc=_BC,
         ),
         open_pursuit_round=with_tracing(

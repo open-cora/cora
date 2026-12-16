@@ -66,7 +66,11 @@ JWKS_PORT="${JWKS_PORT:-8081}"
 #
 # `agent-19-bm` is the program an operator talks to at 19-BM, under a
 # principal of its own so the record can tell its acts from the conductor's.
-SUBJECTS="${SUBJECTS:-2-bm 7-bm 19-bm 32-id thinker turner viewer agent-19-bm admin}"
+#
+# `relay-19-bm` is the front end people at 19-BM approve pursuits through. It
+# starts a pursuit on a person's word and names them, and it is separate from
+# the agent because the agent is what the pursuit authorizes.
+SUBJECTS="${SUBJECTS:-2-bm 7-bm 19-bm 32-id thinker turner viewer agent-19-bm relay-19-bm admin}"
 
 # A production-tier value, which arms four boot refusals: a real authorize
 # adapter, authenticated callers, a configured policy, and a database role
@@ -233,6 +237,17 @@ if [ -z "${AUTHZ_POLICY_ID+set}" ] && [ -f "${KEEPER_ENV}" ]; then
 fi
 AUTHZ_POLICY_ID="${AUTHZ_POLICY_ID:-}"
 
+# Carried across the rewrite the same way, so a ceiling set once survives
+# every deploy that does not name one. Its absence fails closed: a keeper
+# with no ceiling refuses every pursuit a relay asks for, which is why
+# RELAYED_PURSUIT_CEILING= with nothing after it is how relaying is switched
+# off. The value is JSON naming budget dimensions, for instance
+# {"Rounds": 5, "WallSeconds": 3600}.
+if [ -z "${RELAYED_PURSUIT_CEILING+set}" ] && [ -f "${KEEPER_ENV}" ]; then
+  RELAYED_PURSUIT_CEILING="$(sed -n 's/^RELAYED_PURSUIT_CEILING=//p' "${KEEPER_ENV}")"
+fi
+RELAYED_PURSUIT_CEILING="${RELAYED_PURSUIT_CEILING:-}"
+
 umask 077
 cat > "${KEEPER_ENV}" <<ENV
 ENVIRONMENT=${ENVIRONMENT}
@@ -246,6 +261,12 @@ if [ -n "${AUTHZ_POLICY_ID}" ]; then
   say "authorization is enforced against policy ${AUTHZ_POLICY_ID}"
 else
   say "no policy configured, so every authenticated caller is permitted everything"
+fi
+if [ -n "${RELAYED_PURSUIT_CEILING}" ]; then
+  echo "RELAYED_PURSUIT_CEILING=${RELAYED_PURSUIT_CEILING}" >> "${KEEPER_ENV}"
+  say "a relay may start a pursuit within ${RELAYED_PURSUIT_CEILING}"
+else
+  say "no relay ceiling configured, so every relayed pursuit is refused"
 fi
 chmod 600 "${KEEPER_ENV}"
 say "wrote ${KEEPER_ENV}"

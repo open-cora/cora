@@ -117,6 +117,7 @@ TOOLS_A_CLIENT_SHOULD_SEE = frozenset(
         "get_device",
         "list_devices",
         "start_pursuit",
+        "relay_pursuit",
         "open_pursuit_round",
         "close_pursuit_round",
         "charge_pursuit",
@@ -334,6 +335,37 @@ def test_a_client_can_switch_an_actor_on_and_off_over_the_mcp_surface() -> None:
     assert fresh == {"actor_id": actor_id, "active": True}
     assert switched_off == {"actor_id": actor_id, "active": False}
     assert switched_on == {"actor_id": actor_id, "active": True}
+
+
+def test_a_relay_starts_a_pursuit_over_mcp_and_the_read_names_who_approved_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The relay tool body executed, and its approver read back through the get tool.
+
+    The ceiling is set in the environment because the pursuit context
+    reads it there when the app is wired, and with none set every relayed
+    pursuit is refused. The approver goes in as two flat arguments and
+    comes back as one object, so a tool that crossed the two halves, or
+    dropped the object on the read, fails on the comparison.
+    """
+    monkeypatch.setenv("RELAYED_PURSUIT_CEILING", '{"Rounds": 8}')
+    with TestClient(create_app(settings=Settings(environment="test"))) as client:
+        live = _open_session(client)
+        relayed = _call(
+            client,
+            live,
+            "relay_pursuit",
+            goal="find the edge of the useful exposure range",
+            beamline="2-bm",
+            scopes=["2bmb:m1"],
+            budget={"Rounds": 3},
+            approver_issuer="chat:T0123",
+            approver_subject="U0456",
+        )
+        read = _call(client, live, "get_pursuit", pursuit_id=relayed["pursuit_id"])
+
+    assert read["approver"] == {"issuer": "chat:T0123", "subject": "U0456"}
+    assert read["budget"] == {"Rounds": 3}
 
 
 def test_a_client_can_write_and_read_an_operation_over_the_mcp_surface() -> None:

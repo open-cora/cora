@@ -49,6 +49,13 @@ class PursuitRoundOutput(BaseModel):
     dispatched_id: UUID | None = None
 
 
+class ApproverOutput(BaseModel):
+    """The person a relay said approved a pursuit, by the relay's id for them."""
+
+    issuer: str = Field(description="The identity system the subject belongs to.")
+    subject: str = Field(description="The person's opaque id inside that system.")
+
+
 class GetPursuitOutput(BaseModel):
     """What the tool hands back."""
 
@@ -66,6 +73,14 @@ class GetPursuitOutput(BaseModel):
             "Running while it may still authorize work, Held while it waits for a "
             "person to resume or withdraw it, Stopped once it may not."
         )
+    )
+    approver: ApproverOutput | None = Field(
+        default=None,
+        description=(
+            "Who a relay said approved it, when a relay started it; null when a "
+            "principal started it on its own authority. A claim the relay made, "
+            "not an identity this system checked."
+        ),
     )
     stopped_by: UUID | None = None
     spent: dict[BudgetDimension, int] = Field(
@@ -141,6 +156,13 @@ def register(mcp: FastMCP, *, get_handler: Callable[[], Handler]) -> None:
             started_at=pursuit.started_at.isoformat(),
             status=pursuit.status,
             stopped_by=pursuit.stopped_by,
+            approver=(
+                None
+                if pursuit.approver is None
+                else ApproverOutput(
+                    issuer=pursuit.approver.issuer, subject=pursuit.approver.subject
+                )
+            ),
             spent=dict(reading.spent),
             exhausted_by=reading.exhausted_by,
             held_for=pursuit.held_for,

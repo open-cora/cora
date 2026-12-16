@@ -12,7 +12,7 @@ test regenerates it on every run and fails on any difference, so it cannot be
 out of date. Do not edit it by hand. What each operation means, and what it
 refuses, is on that context's own page.
 
-64 operations, across 7 bounded contexts.
+65 operations, across 7 bounded contexts.
 
 ## Access
 
@@ -120,6 +120,7 @@ refuses, is on that context's own page.
 | --- | --- | --- |
 | `GET /pursuits` | `list_pursuits` | `200` |
 | `POST /pursuits` | `start_pursuit` | `201` |
+| `POST /pursuits/relayed` | `relay_pursuit` | `201` |
 | `GET /pursuits/{pursuit_id}` | `get_pursuit` | `200` |
 | `POST /pursuits/{pursuit_id}/charges` | `charge_pursuit` | `201` |
 | `POST /pursuits/{pursuit_id}/resume` | `resume_pursuit` | `204` |

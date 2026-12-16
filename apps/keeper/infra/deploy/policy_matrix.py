@@ -21,17 +21,17 @@ plus an administrator that runs nothing. Three bands:
     open writes  per role, no beamline
     fenced       per role, AT one named beamline
 
-Only eight commands are fenced, because only eight handlers pass a beamline to
-`authorize`. Five carry it on the command; cancelling a step, retiring a
-procedure and revising a setup read it off the record first, because the
-beamline each belongs to is written there and nowhere else. The other write
-slices resolve a beamline by reading a sibling aggregate and authorize before
-that read, so a permission for them cannot say where yet.
+Only ten commands are fenced, because only ten handlers pass a beamline to
+`authorize`. Six carry it on the command; cancelling a step, retiring a
+procedure, revising a setup and withdrawing a pursuit read it off the record
+first, because the beamline each belongs to is written there and nowhere else.
+The other write slices resolve a beamline by reading a sibling aggregate and
+authorize before that read, so a permission for them cannot say where yet.
 `tests/architecture/test_beamline_commands_are_scoped.py` names both kinds.
-Treating the fence as complete would be the dangerous
-misreading: it confines who may define a procedure, retire one, define or
-revise a setup, register a device, start a pursuit, adopt a proposal and cancel
-a step, and it does not confine who may dispatch an execution.
+Treating the fence as complete would be the dangerous misreading: it confines
+who may define a procedure, retire one, define or revise a setup, register a
+device, start, relay or withdraw a pursuit, adopt a proposal and cancel a
+step, and it does not confine who may dispatch an execution.
 
 ## Why retiring an operation is the administrator's
 
@@ -138,7 +138,36 @@ def agent(beamline: str) -> str:
 
 AGENTS: tuple[str, ...] = tuple(agent(beamline) for beamline in AGENT_BEAMLINES)
 
-SUBJECTS: tuple[str, ...] = (*BEAMLINES, "thinker", TURNER, VIEWER, *AGENTS, ADMIN)
+RELAY_BEAMLINES: tuple[str, ...] = ("19-bm",)
+"""The beamlines where a front end people talk through may start pursuits for them.
+
+A relay is a program that authenticates people itself, a chat bridge or a
+web form behind a sign-on, and passes on what they approved. It is not the
+agent: the agent decides what to do inside a pursuit, and a pursuit is the
+standing permission a person gives it, so the program that carries the
+person's yes has to be a different principal from the one the yes is for.
+An agent that could start its own pursuit would authorize its own work.
+
+Only where one is deployed, for the agent's reason.
+"""
+
+
+def relay(beamline: str) -> str:
+    """The subject a relay at this beamline authenticates as, `<role>-<beamline>`."""
+    return f"relay-{beamline}"
+
+
+RELAYS: tuple[str, ...] = tuple(relay(beamline) for beamline in RELAY_BEAMLINES)
+
+SUBJECTS: tuple[str, ...] = (
+    *BEAMLINES,
+    "thinker",
+    TURNER,
+    VIEWER,
+    *AGENTS,
+    *RELAYS,
+    ADMIN,
+)
 
 READS: tuple[str, ...] = (
     "GetDataset",
@@ -204,13 +233,18 @@ FENCED: tuple[str, ...] = (
     "RetireProcedure",
     "ReviseSetup",
     "StartPursuit",
+    "WithdrawPursuit",
 )
-"""The eight commands whose handler passes a beamline to `authorize`.
+"""Nine of the commands whose handler passes a beamline to `authorize`.
 
-`RequestExecutionCancellation`, `RetireProcedure` and `ReviseSetup` are the
-three whose command carries no beamline: each handler reads the record and
-asks about the beamline written on it. A grant here is the same either way, one per beamline at that
-beamline, so a beamline account may write its own setups and nobody else's.
+`RequestExecutionCancellation`, `RetireProcedure`, `ReviseSetup` and
+`WithdrawPursuit` are the four whose command carries no beamline: each
+handler reads the record and asks about the beamline written on it. A
+grant here is the same either way, one per beamline at that beamline, so
+a beamline account may write its own setups and nobody else's.
+
+The tenth, `RelayPursuit`, is not here, because no beamline account holds
+it. Naming the person who approved a pursuit is a relay's alone.
 """
 
 BEAMLINE_WRITES: tuple[str, ...] = (
@@ -236,7 +270,6 @@ BEAMLINE_WRITES: tuple[str, ...] = (
     "ClosePursuitRound",
     "ChargePursuit",
     "ResumePursuit",
-    "WithdrawPursuit",
     "FaultDevice",
     "RecoverDevice",
     "RetireDevice",
@@ -329,6 +362,20 @@ permission: a pursuit's grant bounds what an adoption may do, and the
 per-plan yes lives in the agent's own instructions.
 """
 
+RELAY_FENCED: tuple[str, ...] = ("RelayPursuit", "WithdrawPursuit")
+"""What a relay issues, only at its own beamline: starting a pursuit for a person, and stopping one.
+
+Starting is the reason a relay exists. It names who approved the pursuit,
+and the keeper refuses a budget wider than the deployment's ceiling, so a
+relay can authorize no more than whoever set that ceiling allowed.
+Withdrawing is beside it because a person who can say yes through the
+relay has to be able to say stop through it, and stopping spends nothing.
+
+It holds nothing that runs, reports or advises. Resuming a held pursuit
+stays with the beamline account for now: a resume is a person's decision
+to spend more, and the record would not say whose.
+"""
+
 ADMIN_WRITES: tuple[str, ...] = (
     "DefinePolicy",
     "GrantPolicyPermission",
@@ -370,6 +417,10 @@ def grants() -> Iterator[tuple[str, str, str | None]]:
         for command in AGENT_FENCED:
             yield agent(beamline), command, beamline
 
+    for beamline in RELAY_BEAMLINES:
+        for command in RELAY_FENCED:
+            yield relay(beamline), command, beamline
+
     for command in (*ADMIN_ONLY_READS, *ADMIN_ONLY_LOG_READS, *ADMIN_WRITES):
         yield ADMIN, command, None
 
@@ -388,6 +439,9 @@ __all__ = [
     "FENCED",
     "LOG_READS",
     "READS",
+    "RELAYS",
+    "RELAY_BEAMLINES",
+    "RELAY_FENCED",
     "SUBJECTS",
     "THINKER_WRITES",
     "TURNER",
@@ -395,4 +449,5 @@ __all__ = [
     "VIEWER",
     "agent",
     "grants",
+    "relay",
 ]

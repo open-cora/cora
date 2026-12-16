@@ -26,6 +26,7 @@ from keeper.pursuit.features.close_pursuit_round import tool as close_pursuit_ro
 from keeper.pursuit.features.get_pursuit import tool as get_pursuit_tool
 from keeper.pursuit.features.list_pursuits import tool as list_pursuits_tool
 from keeper.pursuit.features.open_pursuit_round import tool as open_pursuit_round_tool
+from keeper.pursuit.features.relay_pursuit import tool as relay_pursuit_tool
 from keeper.pursuit.features.resume_pursuit import tool as resume_pursuit_tool
 from keeper.pursuit.features.start_pursuit import tool as start_pursuit_tool
 from keeper.pursuit.features.withdraw_pursuit import tool as withdraw_pursuit_tool
@@ -41,6 +42,10 @@ def register_pursuit_tools(
     start_pursuit_tool.register(
         mcp,
         get_handler=lambda: get_handlers().start_pursuit,
+    )
+    relay_pursuit_tool.register(
+        mcp,
+        get_handler=lambda: get_handlers().relay_pursuit,
     )
     open_pursuit_round_tool.register(
         mcp,

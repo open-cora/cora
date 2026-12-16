@@ -71,7 +71,7 @@ named here until it is made.
 
 
 SCOPED_BY_READING = frozenset(
-    {"request_execution_cancellation", "retire_procedure", "revise_setup"}
+    {"request_execution_cancellation", "retire_procedure", "revise_setup", "withdraw_pursuit"}
 )
 """Slices that read their beamline off the record and then authorize with it.
 
