@@ -1,12 +1,11 @@
 """Whether a proposal's runs stay inside the places a pursuit authorizes.
 
-Two callers, and they are why this is here rather than in either of them.
-Closing a round on a proposal and adopting a proposal under a pursuit both
-compose runs on the pursuit's authority, so both check the runs' places
-against it before anything is composed, and one slice may not import
-another. Each raises its own error with the reason this hands back, because
-a refused round and a refused adoption are different refusals to whoever
-is driving.
+Asked by `adopt_under`, which both closing a round on a proposal and
+adopting a proposal under a pursuit go through, so the runs' places are
+checked against the pursuit the same way whichever door the work came in
+by. Each slice raises its own error with the reason this hands back,
+because a refused round and a refused adoption are different refusals to
+whoever is driving.
 
 Not in the aggregate, because the rule reads Execution's operations and the
 aggregate reaches no sibling. The feature layer is where this context's

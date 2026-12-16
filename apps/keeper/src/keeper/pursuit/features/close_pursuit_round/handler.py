@@ -62,10 +62,10 @@ now that an operation can say so.
 ## Which places a round's runs may name
 
 Only places the pursuit authorizes, read through each operation's declared
-place use. Before anything is composed the runs are handed to
-`unauthorized_place`, which adopting under a pursuit asks as well, and the
-first run it reports refuses the close, naming the run, the parameter and
-the place. Why nothing is inferred on either side is that module's to say.
+place use. Before anything is composed `adopt_under` hands the runs to
+`unauthorized_place`, and the first run it reports refuses the close,
+naming the run, the parameter and the place. Why nothing is inferred on
+either side is that module's to say.
 
 A refused round stays open. The pursuit's places cannot be widened and the
 proposal cannot be changed, so a round refused for a place it does not
@@ -76,9 +76,11 @@ closing the round.
 ## Why this composes rather than calling adoption's handler
 
 Counsel's adopting slice would append on its own, and the four writes
-would stop being one. So its decider is called for the fact it owns, the
-proposal being adopted, and `keeper.execution.composing` is called for the
-run, and this handler commits all of it with its own round beside them.
+would stop being one. So `adopt_under` calls its decider for the fact it
+owns, the proposal being adopted, and `keeper.execution.composing` for the
+run, and hands the appends back, and this handler commits all of it with
+its own round beside them. Adopting a proposal under a pursuit asks the
+same function and writes its own event where this writes the round.
 
 The alternative would be to let the two happen apart and accept the
 window. What is in that window is a beamline running work against a budget
@@ -92,26 +94,12 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from keeper.counsel.aggregates.inquiry import InquiryConclusion, InquiryNotFoundError, load_inquiry
-from keeper.counsel.aggregates.proposal import (
-    PROPOSAL_STREAM_TYPE,
-    ProposalNotFoundError,
-    load_proposal_with_version,
-)
-from keeper.counsel.aggregates.proposal import to_payload as proposal_payload
-from keeper.counsel.features.adopt_proposal import AdoptProposal
-from keeper.counsel.features.adopt_proposal import decide as decide_adoption
-from keeper.execution.aggregates.operation import (
-    Operation,
-    OperationNotFoundError,
-    load_operation,
-)
-from keeper.execution.composing import compose_runs
-from keeper.execution.resolving import resolve_setups
 from keeper.infrastructure.kernel import Kernel
 from keeper.infrastructure.logging import get_logger
 from keeper.infrastructure.ports import Deny
 from keeper.infrastructure.ports.event_store import NewEvent, StreamAppend
 from keeper.infrastructure.slices.envelope import to_new_event
+from keeper.pursuit.adopting import adopt_under
 from keeper.pursuit.aggregates.pursuit import (
     PURSUIT_STREAM_TYPE,
     Pursuit,
@@ -123,7 +111,6 @@ from keeper.pursuit.aggregates.pursuit import (
 )
 from keeper.pursuit.features.close_pursuit_round.command import ClosePursuitRound
 from keeper.pursuit.features.close_pursuit_round.decider import decide
-from keeper.pursuit.placing import unauthorized_place
 from keeper.shared.reserved_ids import NIL_SENTINEL_ID
 from keeper.shared.unauthorized import UnauthorizedError
 
@@ -312,8 +299,9 @@ def bind(deps: Kernel) -> Handler:
 
         Only reached on the advancing outcome. The proposal is the one the
         inquiry named when it was answered, so nothing here chooses it, and
-        a plan of several runs is composed whole, as one execution, with
-        each run's operation loaded once.
+        `adopt_under` does the rest: a plan of several runs is composed
+        whole, as one execution, and a run naming a place the pursuit does
+        not authorize refuses the close before anything is composed.
         """
         turn = pursuit.round_at(command.round_index)
         inquiry = None if turn is None else await load_inquiry(deps.event_store, turn.inquiry_id)
@@ -324,59 +312,17 @@ def bind(deps: Kernel) -> Handler:
                 "its inquiry proposed something and named no proposal",
             )
 
-        proposal, proposal_version = await load_proposal_with_version(
-            deps.event_store, inquiry.proposal_id
-        )
-        if proposal is None:
-            raise ProposalNotFoundError(inquiry.proposal_id)
-        loaded: dict[UUID, Operation] = {}
-        for proposed in proposal.runs:
-            if proposed.operation_id not in loaded:
-                operation = await load_operation(deps.event_store, proposed.operation_id)
-                if operation is None:
-                    raise OperationNotFoundError(proposed.operation_id)
-                loaded[proposed.operation_id] = operation
-        runs = [(loaded[proposed.operation_id], proposed.parameters) for proposed in proposal.runs]
-        refusal = unauthorized_place(pursuit, runs)
-        if refusal is not None:
-            raise PursuitRoundCannotBeClosedError(command.pursuit_id, command.round_index, refusal)
-
-        setups = await resolve_setups(deps, beamline=pursuit.beamline.value, runs=runs)
-        composed = compose_runs(
-            runs=runs,
-            beamline=pursuit.beamline.value,
-            scopes=pursuit.scopes,
-            drives_no_device=False,
-            setups=setups,
+        dispatched_id, appends = await adopt_under(
+            deps,
+            pursuit,
+            inquiry.proposal_id,
+            refuse=lambda reason: PursuitRoundCannotBeClosedError(
+                command.pursuit_id, command.round_index, reason
+            ),
             now=now,
-            new_id=deps.id_generator.new_id,
             envelope=envelope,
         )
-        adoption = decide_adoption(
-            proposal,
-            AdoptProposal(
-                proposal_id=inquiry.proposal_id,
-                beamline=pursuit.beamline.value,
-                scopes=pursuit.scopes,
-                drives_no_device=False,
-            ),
-            execution_id=composed.execution_id,
-            step_id=composed.step_ids[0],
-            now=now,
-        )
-        appends = [
-            *composed.appends,
-            StreamAppend(
-                stream_type=PROPOSAL_STREAM_TYPE,
-                stream_id=inquiry.proposal_id,
-                expected_version=proposal_version,
-                events=[
-                    envelope(type(event).__name__, proposal_payload(event), event.occurred_at)
-                    for event in adoption
-                ],
-            ),
-        ]
-        return inquiry.proposal_id, appends, composed.execution_id
+        return inquiry.proposal_id, appends, dispatched_id
 
     return handler
 

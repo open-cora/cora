@@ -9,8 +9,8 @@ Pure. No awaits, no ports, no clock.
 
 The places a proposal's runs name are not checked here, for the reason a
 round's close does not check them in its decider either: reading them
-means loading each run's operation, which is Execution's record, and the
-handler asks `unauthorized_place` before anything is composed. What this
+means loading each run's operation, which is Execution's record, and
+`adopt_under` asks `unauthorized_place` before anything is composed. What this
 decides is about the pursuit alone.
 """
 

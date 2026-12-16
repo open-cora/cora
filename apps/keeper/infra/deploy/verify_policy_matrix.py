@@ -76,7 +76,7 @@ MEASURED: tuple[tuple[str, str, str | None], ...] = (
     ("19-bm", "OpenPursuitRound", None),
     ("19-bm", "ClosePursuitRound", None),
     ("19-bm", "StartPursuit", "19-bm"),
-    ("19-bm", "WithdrawPursuit", None),
+    ("19-bm", "WithdrawPursuit", "19-bm"),
     ("2-bm", "RegisterDataset", None),
     ("2-bm", "ClaimExecution", None),
     ("2-bm", "DispatchExecution", None),
@@ -107,6 +107,12 @@ MEASURED: tuple[tuple[str, str, str | None], ...] = (
 Derived by grouping `events` on principal_id, event_type and
 `payload->>'beamline'`, then mapping each event type to the command that
 produces it. Reads leave no event and are covered by `CLIENT_CALLS`.
+
+A command scoped by reading carries no beamline on its payload, so the
+grouping reads None for it, and the beamline it is authorized at is the one
+written on the record it read. `WithdrawPursuit` is the one such command
+production has issued, and its row carries the beamline of the pursuit it
+withdrew, which is what the handler hands to the authorization.
 """
 
 CLIENT_CALLS: tuple[tuple[str, str], ...] = tuple(

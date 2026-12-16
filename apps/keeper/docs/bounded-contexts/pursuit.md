@@ -197,7 +197,7 @@ Closing a round on the advancing outcome writes four streams across three bounde
 
 Two of those are Execution's, one is Counsel's and one is this context's. What is in the window a second append would open is a beamline running work against a budget that has not been debited, and a round that can be closed again because the first close never landed.
 
-This does not call Counsel's adopting handler, because a handler appends on its own and the four writes would stop being one. It calls Counsel's decider for the fact Counsel owns, the proposal being adopted, and `keeper.execution.composing` for the run, and commits all of it with its own round beside them. The deciders are pure functions, so the decisions stay where they are modelled and only the append moves.
+This does not call Counsel's adopting handler, because a handler appends on its own and the four writes would stop being one. `keeper.pursuit.adopting` calls Counsel's decider for the fact Counsel owns, the proposal being adopted, and `keeper.execution.composing` for the run, and hands the appends back, and the close commits all of it with its own round beside them. The deciders are pure functions, so the decisions stay where they are modelled and only the append moves.
 
 A run naming a setup is checked against the one the pursuit's beamline holds, and the execution pins its latest revision in the same append, exactly as an adoption does; [Counsel](counsel.md#the-setup-a-proposal-names-is-checked-where-it-is-adopted) says why the check waits until a beamline is known.
 
@@ -232,13 +232,13 @@ A round is not the only way work starts inside a pursuit. An agent that makes it
    no pursuit on the record   PursuitProposalAdopted on the pursuit
 ```
 
-The write is the advancing close without the round: the procedure and the execution Execution composes, the proposal Counsel records as adopted, and `PursuitProposalAdopted` on the pursuit, four streams in one append. Counsel's decider and the composing seam are called exactly as the close calls them, and both the proposal and the pursuit are appended at the versions folded, so two adoptions racing past the last of a budget cannot both land.
+The write is the advancing close without the round: the procedure and the execution Execution composes, the proposal Counsel records as adopted, and `PursuitProposalAdopted` on the pursuit, four streams in one append. Everything but the pursuit's own event is `keeper.pursuit.adopting`, the same function the close goes through, and both the proposal and the pursuit are appended at the versions folded, so two adoptions racing past the last of a budget cannot both land.
 
 **The pursuit must be running.** A held pursuit waits for a person and a stopped one is finished, the same reading that refuses closing a round, so neither authorizes work however it arrives.
 
 **The budget refuses here because nothing else would.** Opening a round is where a budget stops a loop, and adopting opens no round, so without this check an exhausted pursuit would still start work. Any bounded dimension refuses it, not only executions, because a budget is whichever runs out first.
 
-**The places are the close's rule, asked of the same function.** `keeper.pursuit.placing` holds the check both slices make, because one slice may not import another, and a plan a round could not dispatch cannot be adopted here either. Each slice raises its own refusal with the reason it hands back.
+**The places are the close's rule, asked of the same function.** `keeper.pursuit.adopting` asks `keeper.pursuit.placing` for both slices, so a plan a round could not dispatch cannot be adopted here either. The two modules sit beside the slices rather than in either, because one slice may not import another, and each slice raises its own refusal with the reason handed back.
 
 **It is authorized at the pursuit's beamline**, read off the pursuit before the authorization, the order withdrawing takes. A principal fenced to one beamline cannot adopt under a pursuit at another, and an agent granted this command and not the bare adoption cannot start work outside a pursuit at all.
 
@@ -346,7 +346,7 @@ Four doors, which is more than any other context has, and the count is the price
                                             deciders
 ```
 
-Every door is sized by what this context actually imports, which is the only honest way to size one, and `test_tach_edges_are_used.py` is what keeps that true. `Execution`, `Proposal` and `Inquiry` are all loaded here and none of them is on a door, because the handler tests fields off them and hands them to deciders that declare their own types. `Operation` was the fourth until plans: closing a round on a plan loads each run's operation once and keeps the loaded ones by id, and that mapping writes the type down.
+Every door is sized by what this context actually imports, which is the only honest way to size one, and `test_tach_edges_are_used.py` is what keeps that true. `Execution`, `Proposal` and `Inquiry` are all loaded here and none of them is on a door, because the handler tests fields off them and hands them to deciders that declare their own types. `Operation` was the fourth until plans: adopting a plan on a pursuit's authority loads each run's operation once and keeps the loaded ones by id, and that mapping writes the type down.
 
 The Execution feature door is two names, and the first would have been six. The composing seam, `compose_runs` now and `compose_one_run` when it composed one run, was extracted from Counsel's adoption slice before this context's second caller was written, precisely so that two contexts would not hold two copies of one account of how Execution composes a run. That the door is narrower is the smaller half of the gain. The larger half is that neither caller any longer knows that a procedure is defined and then dispatched, or that the dispatch needs the procedure folded first. The second name, `resolve_setups`, finds the setup a proposal's run names, which reads a store and so cannot happen inside the composing seam.
 
@@ -453,7 +453,9 @@ Refusing a second round about a run it has already asked about is what makes ope
        withdraw_pursuit/        refused from one
        get_pursuit/             a query slice, so no decider
        list_pursuits/           the query a fold cannot serve
-     placing.py                 the places rule closing and adopting both ask
+     adopting.py                what closing and adopting under a pursuit share:
+                                load, check places, compose, adopt
+     placing.py                 the places rule that sharing asks
      routes.py                  HTTP mounting and the error-to-status mapping
      tools.py                   MCP tool registration
      settings.py                the ceiling on what a relay may start
